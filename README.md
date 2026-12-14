@@ -1,6 +1,6 @@
-# NLP Sentence Matching, Local Hybrid RAG & Meta CRAG Benchmark
+# MARIA — Multi-workspace Adaptive Retrieval Intelligent Agent
 
-This project is structured into **three progressive phases**:
+**MARIA** (**M**ulti-workspace **A**daptive **R**etrieval **I**ntelligent **A**gent) is an offline RAG platform, control plane, and 3-phase NLP benchmark suite:
 1. **Phase 1 — Semantic Sentence Matching & Contrastive Fine-Tuning**: Benchmarks 11 lexical, static-embedding, and transformer retrieval paradigms on 100-sentence and 500-sentence (20-domain) corpora.
 2. **Phase 2 — Offline Local Hybrid RAG**: Ingests 10 Wikipedia articles, benchmarks 4 chunking strategies, combines `TF-IDF + BM25 + all-MiniLM-L6-v2` via Reciprocal Rank Fusion (RRF), adds a Cross-Encoder reranker (`ms-marco-MiniLM-L-6-v2`), query expansion, and grounded answer generation using local Ollama (`llama3.2:3b`), validated with a 5-configuration ablation study.
 3. **Phase 3 — Meta CRAG Benchmark**: Evaluates `VanillaOllamaModel` vs. `LocalHybridCRAGModel` on Meta's CRAG `dev_data.jsonl.bz2` sample using `+1` (Correct) / `0` (Missing) / `-1` (Hallucination) scoring.

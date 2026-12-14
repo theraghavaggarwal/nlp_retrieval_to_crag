@@ -60,7 +60,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>NLP Sentence Matching &amp; Local RAG Dashboard</title>
+<title>MARIA — Multi-workspace Adaptive Retrieval Intelligent Agent</title>
 <style>
   :root {
     --bg: #f9fafb; --surface: #ffffff; --card: #ffffff; --border: #e5e7eb;
@@ -70,25 +70,33 @@ HTML_PAGE = """<!DOCTYPE html>
   * { box-sizing: border-box; font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
   body { margin: 0; background: var(--bg); color: var(--text); }
   .topbar {
-    background: #ffffff; border-bottom: 1px solid var(--border);
-    padding: 0 28px; height: 56px; display: flex; justify-content: space-between; align-items: center;
+    background: #ffffff; border-top: 3px solid transparent;
+    border-image: linear-gradient(90deg, #2563eb, #7c3aed, #059669, #d97706, #0891b2) 1;
+    border-bottom: 1px solid var(--border);
+    padding: 0 28px; height: 58px; display: flex; justify-content: space-between; align-items: center;
     gap: 20px; position: sticky; top: 0; z-index: 30;
   }
   .brand { display: flex; align-items: center; gap: 10px; }
   .brand-logo {
-    width: 28px; height: 28px; border-radius: 7px; background: #eff6ff; border: 1px solid #bfdbfe;
-    display: flex; align-items: center; justify-content: center; color: #2563eb; font-weight: 800; font-size: 14px;
+    width: 28px; height: 28px; border-radius: 7px;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    display: flex; align-items: center; justify-content: center; color: #ffffff; font-weight: 800; font-size: 14px;
   }
   .brand h1 { margin: 0; font-size: 15px; font-weight: 700; color: #111827; letter-spacing: -0.2px; }
   .brand p { display: none; }
   .tabs { display: flex; gap: 4px; align-items: center; height: 100%; overflow-x: auto; }
   .tab-btn {
     background: transparent; color: #4b5563; border: none; border-bottom: 2px solid transparent;
-    padding: 0 14px; height: 56px; font-size: 13.5px; font-weight: 500; cursor: pointer;
+    padding: 0 14px; height: 55px; font-size: 13.5px; font-weight: 500; cursor: pointer;
     transition: all 0.15s; white-space: nowrap;
   }
   .tab-btn:hover { color: #111827; background: #f9fafb; }
   .tab-btn.active { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; background: transparent; box-shadow: none; }
+  .tab-btn[data-tab="overview"].active { color: #4f46e5; border-bottom-color: #4f46e5; }
+  .tab-btn[data-tab="phase1"].active { color: #059669; border-bottom-color: #059669; }
+  .tab-btn[data-tab="phase2"].active { color: #7c3aed; border-bottom-color: #7c3aed; }
+  .tab-btn[data-tab="crag"].active { color: #d97706; border-bottom-color: #d97706; }
+  .tab-btn[data-tab="logs"].active { color: #0891b2; border-bottom-color: #0891b2; }
   .container { max-width: 1360px; margin: 0 auto; padding: 20px 28px; }
   .sec-hdr {
     display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px;
@@ -99,6 +107,11 @@ HTML_PAGE = """<!DOCTYPE html>
     padding: 14px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;
     margin-bottom: 18px;
   }
+  .config-bar > div { padding-left: 10px; border-left: 3px solid #2563eb; }
+  .config-bar > div:nth-child(2) { border-left-color: #4f46e5; }
+  .config-bar > div:nth-child(3) { border-left-color: #059669; }
+  .config-bar > div:nth-child(4) { border-left-color: #7c3aed; }
+  .config-bar > div:nth-child(5) { border-left-color: #d97706; }
   .cfg-item-lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
   .cfg-item-val { font-size: 13.5px; font-weight: 600; color: #111827; }
   .status-running {
@@ -110,8 +123,10 @@ HTML_PAGE = """<!DOCTYPE html>
   .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
   @media (max-width: 980px) { .metrics-grid { grid-template-columns: 1fr; } }
   .metric-card {
-    background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+    background: #ffffff; border: 1px solid var(--border); border-top: 3px solid #d97706; border-radius: 8px; padding: 14px 16px;
   }
+  .metric-card:nth-child(2) { border-top-color: #059669; }
+  .metric-card:nth-child(3) { border-top-color: #2563eb; }
   .metric-title { font-size: 12.5px; font-weight: 600; color: #374151; text-align: center; margin-bottom: 10px; }
   .modal-backdrop {
     position: fixed; inset: 0; background: rgba(17, 24, 39, 0.45); z-index: 50;
@@ -127,16 +142,21 @@ HTML_PAGE = """<!DOCTYPE html>
     font-size: 12.5px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 360px;
   }
   .glossary-card {
-    background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; margin-top: 20px;
+    background: #ffffff; border: 1px solid var(--border); border-top: 3px solid #0891b2; border-radius: 8px; padding: 16px 20px; margin-top: 20px;
   }
   .glossary-card h3 {
-    margin: 0 0 12px; font-size: 13.5px; font-weight: 600; color: #111827; text-transform: uppercase; letter-spacing: 0.4px;
+    margin: 0 0 12px; font-size: 13.5px; font-weight: 600; color: #0e7490; text-transform: uppercase; letter-spacing: 0.4px;
   }
   .glossary-grid {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px 18px;
   }
   .glossary-item { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-  .glossary-item b { color: #111827; }
+  .glossary-item b { color: #1d4ed8; }
+  .glossary-item:nth-child(2n) b { color: #6d28d9; }
+  .glossary-item:nth-child(3n) b { color: #047857; }
+  .glossary-item:nth-child(4n) b { color: #b45309; }
+  .glossary-item:nth-child(5n) b { color: #0e7490; }
+  .glossary-item:nth-child(6n) b { color: #be123c; }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; animation: fadeIn 0.22s ease-out; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -156,6 +176,8 @@ HTML_PAGE = """<!DOCTYPE html>
   .phase-banner h3 { margin: 0 0 4px; font-size: 15px; color: #1e3a8a; }
   .phase-banner p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .grid-studio { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
+  .grid-studio > .card:nth-child(1) { border-top: 3px solid #2563eb; }
+  .grid-studio > .card:nth-child(2) { border-top: 3px solid #7c3aed; }
   @media (max-width: 980px) { .grid-studio { grid-template-columns: 1fr; } }
   .drop-zone {
     border: 2px dashed #93c5fd; border-radius: 10px; background: #f8fafc;
@@ -225,9 +247,14 @@ HTML_PAGE = """<!DOCTYPE html>
   .bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; }
   .bar-label { width: 220px; flex-shrink: 0; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar-track { flex: 1; height: 20px; background: #f3f4f6; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); }
-  .bar-fill { height: 100%; background: #2563eb; border-radius: 4px; transition: width 0.4s ease; }
-  .bar-fill.green { background: #16a34a; }
-  .bar-fill.purple { background: #4f46e5; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #3b82f6); border-radius: 4px; transition: width 0.4s ease; }
+  .bar-row:nth-child(2n) .bar-fill { background: linear-gradient(90deg, #4f46e5, #6366f1); }
+  .bar-row:nth-child(3n) .bar-fill { background: linear-gradient(90deg, #059669, #10b981); }
+  .bar-row:nth-child(4n) .bar-fill { background: linear-gradient(90deg, #d97706, #f59e0b); }
+  .bar-row:nth-child(5n) .bar-fill { background: linear-gradient(90deg, #0891b2, #06b6d4); }
+  .bar-row:nth-child(6n) .bar-fill { background: linear-gradient(90deg, #e11d48, #f43f5e); }
+  .bar-fill.green { background: linear-gradient(90deg, #059669, #10b981) !important; }
+  .bar-fill.purple { background: linear-gradient(90deg, #7c3aed, #8b5cf6) !important; }
   .bar-val { width: 95px; text-align: right; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -297,8 +324,8 @@ HTML_PAGE = """<!DOCTYPE html>
 
 <div class="topbar">
   <div class="brand">
-    <div class="brand-logo">&#x2B21;</div>
-    <h1>RAG Serve &amp; Benchmark Control Plane</h1>
+    <div class="brand-logo">M</div>
+    <h1>MARIA <span style="font-weight:500;color:#6b7280;font-size:12.5px;margin-left:6px">Multi-workspace Adaptive Retrieval Intelligent Agent</span></h1>
   </div>
   <div class="tabs">
     <button class="tab-btn active" data-tab="rag" onclick="switchTab('rag', this)">Serve &amp; Live RAG</button>
@@ -555,7 +582,7 @@ HTML_PAGE = """<!DOCTYPE html>
   <div id="tab-rag" class="tab-panel active">
     <div class="sec-hdr" style="margin-top:0">
       <span>&#x2304; Config</span>
-      <span style="font-size:12px;font-weight:500;color:var(--muted)">Offline Local Control Plane &bull; Multi-Workspace RAG</span>
+      <span style="font-size:12px;font-weight:500;color:var(--muted)">MARIA Control Plane &bull; Offline Multi-Workspace Agent</span>
     </div>
     <div class="config-bar">
       <div><div class="cfg-item-lbl">Host</div><div class="cfg-item-val">127.0.0.1</div></div>
@@ -610,7 +637,7 @@ HTML_PAGE = """<!DOCTYPE html>
 
         <div class="query-row">
           <input type="text" id="query" placeholder="Ask any question against the selected workspace..." />
-          <button class="primary" id="askBtn" onclick="askRAG()">Ask Platform</button>
+          <button class="primary" id="askBtn" onclick="askRAG()">Ask MARIA</button>
         </div>
 
         <div class="presets">
@@ -693,7 +720,10 @@ HTML_PAGE = """<!DOCTYPE html>
         <div id="timingsBox" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"></div>
       </div>
       <div class="card">
-        <h2>Retrieved &amp; Reranked Context [Top-4]</h2>
+        <h2>
+          <span>Retrieved &amp; Reranked Context [Top-4]</span>
+          <button class="btn-sm" onclick="downloadAllChunksTxt()">Download all (.txt)</button>
+        </h2>
         <div id="chunksBox"></div>
       </div>
     </div>
@@ -1232,6 +1262,40 @@ function renderCRAGDetails() {
   document.getElementById('crag-details-table').innerHTML = html;
 }
 
+let LAST_CHUNKS = [];
+let LAST_QUERY = '';
+
+function triggerTxtDownload(filename, content) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function downloadChunkTxt(idx) {
+  const c = LAST_CHUNKS[idx];
+  if (!c) return;
+  const header = `[Doc ${idx + 1}] ${c.article}\\nRRF Score: ${c.rrf_score}` +
+    (c.rerank_score !== undefined ? ` | Rerank Score: ${c.rerank_score.toFixed(4)}` : '') +
+    `\\nQuery: ${LAST_QUERY}\\n${'='.repeat(60)}\\n\\n`;
+  triggerTxtDownload(`chunk_${idx + 1}_${(c.article || 'doc').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.txt`, header + c.text);
+}
+
+function downloadAllChunksTxt() {
+  if (!LAST_CHUNKS.length) return;
+  const body = LAST_CHUNKS.map((c, idx) =>
+    `--- [Doc ${idx + 1}] ${c.article} (RRF: ${c.rrf_score}` +
+    (c.rerank_score !== undefined ? `, Rerank: ${c.rerank_score.toFixed(4)}` : '') +
+    `) ---\\n${c.text}\\n`
+  ).join('\\n');
+  triggerTxtDownload(`retrieved_chunks_${Date.now()}.txt`, `Query: ${LAST_QUERY}\\n\\n${body}`);
+}
+
 function setQ(q) { document.getElementById('query').value = q; }
 function copyAnswer() {
   const txt = document.getElementById('answerBox').textContent;
@@ -1307,12 +1371,17 @@ async function askRAG() {
       battleBox.classList.remove('hidden');
     }
 
-    document.getElementById('chunksBox').innerHTML = data.chunks.map((c, idx) => `
+    LAST_CHUNKS = data.chunks || [];
+    LAST_QUERY = query;
+    document.getElementById('chunksBox').innerHTML = LAST_CHUNKS.map((c, idx) => `
       <div class="chunk-card">
-        <div style="margin-bottom:6px">
-          <span class="pill ok">[Doc ${idx + 1}] ${c.article}</span>
-          ${c.rerank_score !== undefined ? `<span class="pill info">Rerank: ${c.rerank_score.toFixed(4)}</span>` : ''}
-          <span class="pill info">RRF: ${c.rrf_score}</span>
+        <div style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+          <div>
+            <span class="pill ok">[Doc ${idx + 1}] ${prettyLabel(c.article)}</span>
+            ${c.rerank_score !== undefined ? `<span class="pill info">Rerank: ${c.rerank_score.toFixed(4)}</span>` : ''}
+            <span class="pill info">RRF: ${c.rrf_score}</span>
+          </div>
+          <button class="btn-sm" onclick="downloadChunkTxt(${idx})">Download .txt</button>
         </div>
         <div>${c.text}</div>
       </div>
