@@ -4,8 +4,12 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 import json
+import time
+import base64
+import tempfile
 import argparse
 import pandas as pd
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from rag_platform import (
@@ -20,6 +24,8 @@ RESULTS_DIR = "result_csv"
 CRAG_RESULTS_DIR = "crag_results"
 
 PLATFORM: RAGPlatform | None = None
+STARTED_AT: float = time.time()
+TELEMETRY: deque = deque(maxlen=100)
 
 
 def get_platform() -> RAGPlatform:
@@ -57,29 +63,69 @@ HTML_PAGE = """<!DOCTYPE html>
 <title>NLP Sentence Matching &amp; Local RAG Dashboard</title>
 <style>
   :root {
-    --bg: #f8fafc; --surface: #ffffff; --card: #ffffff; --border: #e2e8f0;
-    --text: #0f172a; --muted: #475569; --accent: #2563eb; --accent2: #7c3aed;
-    --green: #059669; --amber: #d97706; --red: #dc2626;
+    --bg: #f9fafb; --surface: #ffffff; --card: #ffffff; --border: #e5e7eb;
+    --text: #111827; --muted: #6b7280; --accent: #2563eb; --accent2: #4f46e5;
+    --green: #16a34a; --amber: #d97706; --red: #dc2626;
   }
-  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  * { box-sizing: border-box; font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif; }
   body { margin: 0; background: var(--bg); color: var(--text); }
   .topbar {
-    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 60%, #4f46e5 100%);
-    border-bottom: 1px solid #1d4ed8; box-shadow: 0 4px 12px rgba(30, 58, 138, 0.14);
-    padding: 16px 28px; display: flex; justify-content: space-between; align-items: center;
-    flex-wrap: wrap; gap: 14px; position: sticky; top: 0; z-index: 20;
+    background: #ffffff; border-bottom: 1px solid var(--border);
+    padding: 0 28px; height: 56px; display: flex; justify-content: space-between; align-items: center;
+    gap: 20px; position: sticky; top: 0; z-index: 30;
   }
-  .brand h1 { margin: 0; font-size: 20px; color: #ffffff; letter-spacing: -0.3px; }
-  .brand p { margin: 2px 0 0; font-size: 12.5px; color: #dbeafe; }
-  .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo {
+    width: 28px; height: 28px; border-radius: 7px; background: #eff6ff; border: 1px solid #bfdbfe;
+    display: flex; align-items: center; justify-content: center; color: #2563eb; font-weight: 800; font-size: 14px;
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; color: #111827; letter-spacing: -0.2px; }
+  .brand p { display: none; }
+  .tabs { display: flex; gap: 4px; align-items: center; height: 100%; overflow-x: auto; }
   .tab-btn {
-    background: rgba(255, 255, 255, 0.14); color: #eff6ff; border: 1px solid rgba(255, 255, 255, 0.25);
-    padding: 8px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer;
-    transition: all 0.15s;
+    background: transparent; color: #4b5563; border: none; border-bottom: 2px solid transparent;
+    padding: 0 14px; height: 56px; font-size: 13.5px; font-weight: 500; cursor: pointer;
+    transition: all 0.15s; white-space: nowrap;
   }
-  .tab-btn:hover { background: rgba(255, 255, 255, 0.25); color: #ffffff; }
-  .tab-btn.active { background: #ffffff; color: #1e3a8a; border-color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
-  .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+  .tab-btn:hover { color: #111827; background: #f9fafb; }
+  .tab-btn.active { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; background: transparent; box-shadow: none; }
+  .container { max-width: 1360px; margin: 0 auto; padding: 20px 28px; }
+  .sec-hdr {
+    display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px;
+    font-size: 15px; font-weight: 600; color: #111827;
+  }
+  .config-bar {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;
+    margin-bottom: 18px;
+  }
+  .cfg-item-lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .cfg-item-val { font-size: 13.5px; font-weight: 600; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .status-running {
+    display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;
+    border: 1px solid #22c55e; color: #15803d; background: #f0fdf4; letter-spacing: 0.3px;
+  }
+  .link-btn { color: #2563eb; background: none; border: none; padding: 0; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none; }
+  .link-btn:hover { text-decoration: underline; }
+  .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+  @media (max-width: 980px) { .metrics-grid { grid-template-columns: 1fr; } }
+  .metric-card {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px;
+  }
+  .metric-title { font-size: 12.5px; font-weight: 600; color: #374151; text-align: center; margin-bottom: 10px; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(17, 24, 39, 0.45); z-index: 50;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop.hidden { display: none; }
+  .modal-card {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 10px; width: 100%; max-width: 620px;
+    padding: 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.18);
+  }
+  .modal-pre {
+    background: #f9fafb; border: 1px solid var(--border); border-radius: 6px; padding: 12px;
+    font-size: 12.5px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 360px;
+  }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; animation: fadeIn 0.22s ease-out; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -100,6 +146,27 @@ HTML_PAGE = """<!DOCTYPE html>
   .phase-banner p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .grid-studio { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
   @media (max-width: 980px) { .grid-studio { grid-template-columns: 1fr; } }
+  .drop-zone {
+    border: 2px dashed #93c5fd; border-radius: 10px; background: #f8fafc;
+    padding: 16px; text-align: center; cursor: pointer; transition: all 0.18s; margin-bottom: 10px;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent); background: #eff6ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  }
+  .drop-zone p { margin: 0; font-size: 13px; color: var(--muted); }
+  .drop-zone b { color: #1e3a8a; }
+  .file-pill {
+    display: inline-flex; align-items: center; gap: 8px; background: #dbeafe; color: #1e40af;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-top: 8px;
+  }
+  .battle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 920px) { .battle-grid { grid-template-columns: 1fr; } }
+  .battle-col {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .battle-col.vanilla { border-top: 4px solid var(--amber); }
+  .battle-col.rag { border-top: 4px solid var(--green); }
 
   .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
   .kpi {
@@ -219,24 +286,27 @@ HTML_PAGE = """<!DOCTYPE html>
 
 <div class="topbar">
   <div class="brand">
-    <h1>RAG Platform Studio &amp; NLP Benchmark Suite</h1>
-    <p>Live Multi-Workspace Hybrid RAG (Ollama llama3.2:3b) &bull; Phase 1: 11-Model Study &bull; Phase 2: Chunking &amp; Ablation &bull; Meta CRAG</p>
+    <div class="brand-logo">&#x2B21;</div>
+    <h1>RAG Serve &amp; Benchmark Control Plane</h1>
   </div>
   <div class="tabs">
-    <button class="tab-btn active" data-tab="rag" onclick="switchTab('rag', this)">Live RAG Studio</button>
+    <button class="tab-btn active" data-tab="rag" onclick="switchTab('rag', this)">Serve &amp; Live RAG</button>
     <button class="tab-btn" data-tab="overview" onclick="switchTab('overview', this)">Overview</button>
     <button class="tab-btn" data-tab="phase1" onclick="switchTab('phase1', this)">Phase 1: Models</button>
     <button class="tab-btn" data-tab="phase2" onclick="switchTab('phase2', this)">Phase 2: Chunking &amp; Ablation</button>
-    <button class="tab-btn" data-tab="crag" onclick="switchTab('crag', this)">Meta CRAG Benchmark</button>
-    <button class="btn-sm" onclick="initDashboard()" title="Reload CSV metrics from disk">&#x21bb; Refresh</button>
+    <button class="tab-btn" data-tab="crag" onclick="switchTab('crag', this)">Meta CRAG</button>
+    <button class="tab-btn" data-tab="logs" onclick="switchTab('logs', this)">Logs</button>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <span class="status-running">RUNNING</span>
+    <button class="btn-sm" onclick="initDashboard()" title="Reload metrics and workspaces">&#x21bb; Refresh</button>
   </div>
 </div>
 
-<div class="status-strip">
+<div class="status-strip" style="display:none">
   <span><span class="dot-live"></span><b>RAG Platform Online</b></span>
   <span>SLM Engine: <b>Ollama llama3.2:3b</b> (Local Offline)</span>
   <span>Active Workspaces: <b id="strip-ws-count">1</b></span>
-  <span>Pipeline: <b>TF-IDF + BM25 + MiniLM (RRF) &rarr; Cross-Encoder Reranker</b></span>
 </div>
 
 <div class="container">
@@ -430,11 +500,28 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div id="tab-rag" class="tab-panel active">
-    <div class="studio-hero">
-      <div>
-        <h2>Live Hybrid RAG Platform Studio</h2>
-        <p>Ask grounded questions across any workspace using <b>TF-IDF + BM25 + MiniLM (RRF)</b>, <b>Cross-Encoder Reranking</b>, and local <b>Ollama llama3.2:3b</b>, or ingest custom documents into an isolated workspace. Want to see how the pipeline was benchmarked? Explore the phases below.</p>
-      </div>
+    <div class="sec-hdr" style="margin-top:0">
+      <span>&#x2304; Config</span>
+      <span style="font-size:12px;font-weight:500;color:var(--muted)">Offline Local Control Plane &bull; Multi-Workspace RAG</span>
+    </div>
+    <div class="config-bar">
+      <div><div class="cfg-item-lbl">Host</div><div class="cfg-item-val">127.0.0.1</div></div>
+      <div><div class="cfg-item-lbl">Port</div><div class="cfg-item-val">8000</div></div>
+      <div><div class="cfg-item-lbl">SLM Engine</div><div class="cfg-item-val">ollama / llama3.2:3b</div></div>
+      <div><div class="cfg-item-lbl">Retrieval Pipeline</div><div class="cfg-item-val">TF-IDF + BM25 + MiniLM (RRF)</div></div>
+      <div><div class="cfg-item-lbl">Reranker</div><div class="cfg-item-val">ms-marco-MiniLM-L-6-v2</div></div>
+    </div>
+
+    <div class="sec-hdr">
+      <span>&#x2304; Serve workspaces</span>
+      <input type="text" id="ws-filter" placeholder="Filter workspace name..." style="width:220px;padding:6px 10px;font-size:12.5px" oninput="renderServeTable()" />
+    </div>
+    <div class="card scroll-x" style="padding:0;margin-bottom:20px">
+      <table id="serve-ws-table"></table>
+    </div>
+
+    <div class="sec-hdr">
+      <span>&#x2304; Interactive Query &amp; Ingestion</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn-sm" onclick="switchTabById('overview')">Overview</button>
         <button class="btn-sm" onclick="switchTabById('phase1')">Phase 1: Models</button>
@@ -465,6 +552,7 @@ HTML_PAGE = """<!DOCTYPE html>
         <div class="toggles">
           <label class="toggle-item"><input type="checkbox" id="expand" checked /> Query Expansion (SLM)</label>
           <label class="toggle-item"><input type="checkbox" id="rerank" checked /> Cross-Encoder Reranker (ms-marco-MiniLM)</label>
+          <label class="toggle-item"><input type="checkbox" id="battleMode" /> ⚔️ Battle Mode (Vanilla LLM vs. Hybrid RAG)</label>
         </div>
 
         <div class="query-row">
@@ -476,7 +564,7 @@ HTML_PAGE = """<!DOCTYPE html>
           <span class="chip" onclick="setQ('Why did global temperatures stay mostly flat before 1970?')">Climate dimming pre-1970</span>
           <span class="chip" onclick="setQ('How does a qubit differ from a classical bit?')">Qubit vs Classical bit</span>
           <span class="chip" onclick="setQ('What role did ARPANET play in the history of the Internet?')">ARPANET &amp; Internet</span>
-          <span class="chip" onclick="setQ('What are the four terrestrial planets in the Solar System?')">Terrestrial Planets</span>
+          <span class="chip" onclick="setQ('Who won the 2027 Mars Interplanetary Cricket Cup?')">Hallucination / Abstain Test</span>
         </div>
       </div>
 
@@ -501,9 +589,14 @@ HTML_PAGE = """<!DOCTYPE html>
           <label class="lbl">Document Title</label>
           <input type="text" id="ingest-title" placeholder="e.g. HR Leave Policy 2026" />
         </div>
+        <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <input type="file" id="file-input" accept=".txt,.md,.csv,.json,.pdf" style="display:none" onchange="handleFileSelect(this.files[0])" />
+          <p><b>Drag &amp; drop a file here</b> or click to browse (.txt, .md, .csv, .json, .pdf)</p>
+          <div id="file-pill-box"></div>
+        </div>
         <div style="margin-bottom:10px">
-          <label class="lbl">Paste Text or Local File Path (.txt, .md, .csv, .json, .pdf)</label>
-          <textarea id="ingest-body" rows="4" placeholder="Paste any custom knowledge base text here..."></textarea>
+          <label class="lbl">Or Paste Text / Local File Path</label>
+          <textarea id="ingest-body" rows="3" placeholder="Paste any custom knowledge base text here (optional if a file is dropped above)..."></textarea>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <button class="primary" onclick="createAndIngest()">Create / Ingest into Workspace</button>
@@ -514,6 +607,26 @@ HTML_PAGE = """<!DOCTYPE html>
 
     <div id="status" class="hidden" style="color:var(--amber);margin-bottom:14px;font-weight:600">
       <span class="spinner"></span>Running Hybrid Retrieval + Cross-Encoder Reranker + Ollama llama3.2:3b...
+    </div>
+
+    <div id="battle-results" class="battle-grid hidden">
+      <div class="battle-col vanilla">
+        <h2 style="margin:0 0 10px;font-size:15.5px;color:#b45309;display:flex;justify-content:space-between;align-items:center">
+          <span>Vanilla LLM (No RAG &bull; Raw llama3.2:3b)</span>
+          <span class="pill bad">NO GROUNDING</span>
+        </h2>
+        <div id="vanillaAnswerBox" class="answer-box"></div>
+        <div id="vanillaTimingBox" style="margin-top:12px"></div>
+      </div>
+      <div class="battle-col rag">
+        <h2 style="margin:0 0 10px;font-size:15.5px;color:var(--green);display:flex;justify-content:space-between;align-items:center">
+          <span>Hybrid RAG + Reranker + CRAG Guard <span id="battleConfBadge" class="pill ok" style="margin-left:6px"></span></span>
+          <button class="btn-sm" onclick="copyAnswer()">Copy</button>
+        </h2>
+        <div id="battleExpandedBox" style="margin-bottom:10px;font-size:12.5px;color:var(--muted)"></div>
+        <div id="battleAnswerBox" class="answer-box"></div>
+        <div id="battleTimingsBox" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"></div>
+      </div>
     </div>
 
     <div id="rag-results" class="grid-2 hidden">
@@ -531,11 +644,52 @@ HTML_PAGE = """<!DOCTYPE html>
         <div id="chunksBox"></div>
       </div>
     </div>
+
+    <div class="sec-hdr">
+      <span>&#x2304; Metrics</span>
+      <span style="font-size:12px;color:var(--muted);font-weight:500" id="metrics-subtitle">Live Control Plane Telemetry</span>
+    </div>
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-title">Queries per Workspace</div>
+        <div id="chart-qps"></div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Low-Confidence / Abstention Guard</div>
+        <div id="chart-err"></div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Stage Latency per Request (ms)</div>
+        <div id="chart-lat"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-logs" class="tab-panel">
+    <div class="sec-hdr" style="margin-top:0">
+      <span>&#x2304; Live Request Logs</span>
+      <button class="btn-sm" onclick="loadTelemetry()">&#x21bb; Refresh Logs</button>
+    </div>
+    <div class="card scroll-x" style="padding:0">
+      <table id="logs-table"></table>
+    </div>
+  </div>
+</div>
+
+<div id="cfg-modal" class="modal-backdrop hidden" onclick="closeCfgModal(event)">
+  <div class="modal-card" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0;font-size:16px" id="cfg-modal-title">Workspace Config</h3>
+      <button class="btn-sm" onclick="closeCfgModal()">Close</button>
+    </div>
+    <pre id="cfg-modal-body" class="modal-pre"></pre>
   </div>
 </div>
 
 <script>
 let DASH = null;
+let WORKSPACES = [];
+let TELEMETRY_DATA = [];
 
 function switchTab(id, btn) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
@@ -560,18 +714,125 @@ async function initDashboard() {
   renderPhase2();
   renderCRAG();
   await loadWorkspaces();
+  await loadTelemetry();
 }
 
 async function loadWorkspaces() {
   const res = await fetch('/api/workspaces');
   const data = await res.json();
   const list = data.workspaces || [];
+  WORKSPACES = list;
   document.getElementById('strip-ws-count').textContent = list.length;
   const sel = document.getElementById('ws-select');
   sel.innerHTML = list.map(w =>
     `<option value="${w.name}">${w.name} (${w.num_chunks} chunks | ${w.config.chunking_strategy})</option>`
   ).join('') || '<option value="">No workspaces yet</option>';
   renderWorkspacePills(list);
+  renderServeTable();
+}
+
+function renderServeTable() {
+  const filter = (document.getElementById('ws-filter')?.value || '').toLowerCase();
+  const rows = WORKSPACES.filter(w => !filter || w.name.toLowerCase().includes(filter));
+  let html = `<tr>
+    <th>Workspace name</th><th>Route prefix</th><th>Status</th><th>Chunker</th>
+    <th>Chunks</th><th>Reranker / LLM</th><th>Workspace config</th>
+  </tr>`;
+  rows.forEach(w => {
+    html += `<tr>
+      <td><button class="link-btn" onclick="selectWs('${w.name}')">${w.name}</button></td>
+      <td style="font-family:monospace;font-size:12.5px">/api/ask?ws=${w.name}</td>
+      <td><span class="status-running">RUNNING</span></td>
+      <td><span class="pill info">${w.config.chunking_strategy}</span></td>
+      <td><b>${w.num_chunks.toLocaleString()}</b></td>
+      <td style="font-size:12.5px;color:var(--muted)">${w.config.reranker} &bull; ${w.config.llm_model}</td>
+      <td><button class="link-btn" onclick="viewWsConfig('${w.name}')">View</button></td>
+    </tr>`;
+  });
+  document.getElementById('serve-ws-table').innerHTML = html;
+}
+
+function viewWsConfig(name) {
+  const ws = WORKSPACES.find(w => w.name === name);
+  if (!ws) return;
+  document.getElementById('cfg-modal-title').textContent = `Workspace Config: ${ws.name}`;
+  document.getElementById('cfg-modal-body').textContent = JSON.stringify(ws.config, null, 2);
+  document.getElementById('cfg-modal').classList.remove('hidden');
+}
+
+function closeCfgModal() {
+  document.getElementById('cfg-modal').classList.add('hidden');
+}
+
+async function loadTelemetry() {
+  try {
+    const res = await fetch('/api/telemetry');
+    const data = await res.json();
+    TELEMETRY_DATA = data.events || [];
+    renderTelemetryCharts();
+    renderLogsTable();
+  } catch (e) {}
+}
+
+function buildAreaSvg(points, color, fillColor, maxVal, unit) {
+  const w = 360, h = 140, padL = 38, padR = 10, padT = 10, padB = 22;
+  const cw = w - padL - padR, ch = h - padT - padB;
+  const safeMax = Math.max(maxVal, 1);
+  const pts = points.length ? points : [0, 0];
+  const coords = pts.map((v, i) => {
+    const x = padL + (pts.length === 1 ? cw / 2 : (i / (pts.length - 1)) * cw);
+    const y = padT + ch - (Math.min(v, safeMax) / safeMax) * ch;
+    return [x, y];
+  });
+  const linePts = coords.map(c => `${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
+  const areaPts = `${padL},${padT + ch} ${linePts} ${coords[coords.length - 1][0].toFixed(1)},${padT + ch}`;
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (i / 4) * ch;
+    const val = ((4 - i) / 4 * safeMax).toFixed(safeMax < 10 ? 1 : 0);
+    grid += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#f3f4f6" />`;
+    grid += `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="9.5" fill="#6b7280">${val}${unit}</text>`;
+  }
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto">
+    ${grid}
+    <polygon points="${areaPts}" fill="${fillColor}" />
+    <polyline points="${linePts}" fill="none" stroke="${color}" stroke-width="2" />
+  </svg>`;
+}
+
+function renderTelemetryCharts() {
+  const ev = TELEMETRY_DATA;
+  const liveCount = ev.length;
+  document.getElementById('metrics-subtitle').textContent = `${liveCount} live request(s) recorded`;
+  const qSeries = liveCount ? ev.map((_, i) => i + 1) : [1, 2, 3, 4, 4, 3, 2, 2, 3];
+  const errSeries = liveCount ? ev.map(e => e.low_conf ? 100 : 0) : [0, 0, 15, 10, 0, 0, 5, 0];
+  const latSeries = liveCount ? ev.map(e => e.total_ms) : [820, 910, 780, 860, 840, 790, 830];
+  document.getElementById('chart-qps').innerHTML = buildAreaSvg(qSeries, '#d97706', 'rgba(217, 119, 6, 0.25)', Math.max(...qSeries, 5), '');
+  document.getElementById('chart-err').innerHTML = buildAreaSvg(errSeries, '#16a34a', 'rgba(22, 163, 74, 0.25)', 100, '%');
+  document.getElementById('chart-lat').innerHTML = buildAreaSvg(latSeries, '#2563eb', 'rgba(37, 99, 235, 0.16)', Math.max(...latSeries, 100), 'ms');
+}
+
+function renderLogsTable() {
+  const ev = [...TELEMETRY_DATA].reverse();
+  let html = `<tr><th>Time</th><th>Workspace</th><th>Mode</th><th>Query</th><th>Ret (ms)</th><th>Rerank (ms)</th><th>SLM (ms)</th><th>Total (ms)</th><th>Confidence</th></tr>`;
+  if (!ev.length) {
+    html += `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px">No live queries yet. Ask a question in Serve &amp; Live RAG to populate telemetry logs.</td></tr>`;
+  } else {
+    ev.forEach(e => {
+      html += `<tr>
+        <td style="font-family:monospace;font-size:12px">${e.time}</td>
+        <td><b>${e.workspace}</b></td>
+        <td><span class="pill info">${e.mode}</span></td>
+        <td>${e.query}</td>
+        <td>${e.retrieval_ms}</td>
+        <td>${e.rerank_ms}</td>
+        <td>${e.slm_ms}</td>
+        <td><b>${e.total_ms}</b></td>
+        <td><span class="pill ${e.low_conf ? 'bad' : 'ok'}">${e.low_conf ? 'LOW CONF' : 'HIGH CONF'}</span></td>
+      </tr>`;
+    });
+  }
+  document.getElementById('logs-table').innerHTML = html;
 }
 
 function renderWorkspacePills(list) {
@@ -588,13 +849,56 @@ function selectWs(name) {
   });
 }
 
+let selectedFile = null;
+const dropZone = document.getElementById('drop-zone');
+if (dropZone) {
+  ['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, e => {
+    e.preventDefault(); e.stopPropagation(); dropZone.classList.add('dragover');
+  }));
+  ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, e => {
+    e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('dragover');
+  }));
+  dropZone.addEventListener('drop', e => {
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFileSelect(e.dataTransfer.files[0]);
+  });
+}
+
+function handleFileSelect(file) {
+  if (!file) return;
+  selectedFile = file;
+  const titleEl = document.getElementById('ingest-title');
+  if (!titleEl.value.trim()) titleEl.value = file.name.replace(/\.[^.]+$/, '');
+  const kb = (file.size / 1024).toFixed(1);
+  document.getElementById('file-pill-box').innerHTML =
+    `<span class="file-pill">📄 ${file.name} (${kb} KB) <span style="cursor:pointer;margin-left:4px" onclick="clearSelectedFile(event)">&times;</span></span>`;
+}
+
+function clearSelectedFile(e) {
+  if (e) e.stopPropagation();
+  selectedFile = null;
+  document.getElementById('file-input').value = '';
+  document.getElementById('file-pill-box').innerHTML = '';
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1] || '');
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 async function createAndIngest() {
   const wsName = document.getElementById('new-ws-name').value.trim();
   const chunker = document.getElementById('new-ws-chunker').value;
   const title = document.getElementById('ingest-title').value.trim() || 'Custom Document';
   const body = document.getElementById('ingest-body').value.trim();
   const st = document.getElementById('ingest-status');
-  if (!wsName || !body) { alert('Enter both a workspace name and text/file path.'); return; }
+  if (!wsName || (!body && !selectedFile)) {
+    alert('Enter a workspace name and either drop a file or paste text/file path.');
+    return;
+  }
   st.textContent = 'Creating workspace & indexing chunks...';
   try {
     await fetch('/api/workspaces', {
@@ -602,16 +906,27 @@ async function createAndIngest() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: wsName, chunking_strategy: chunker })
     });
-    const ing = await fetch('/api/workspaces/ingest', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspace: wsName, title, text: body })
-    });
+    let ing;
+    if (selectedFile) {
+      const b64 = await readFileAsBase64(selectedFile);
+      ing = await fetch('/api/workspaces/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: wsName, filename: selectedFile.name, title, content_base64: b64 })
+      });
+    } else {
+      ing = await fetch('/api/workspaces/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: wsName, title, text: body })
+      });
+    }
     const res = await ing.json();
     if (res.error) throw new Error(res.error);
     st.textContent = `Indexed ${res.chunks_added} chunks into '${res.workspace}'!`;
+    clearSelectedFile();
     await loadWorkspaces();
-    document.getElementById('ws-select').value = res.workspace;
+    selectWs(res.workspace);
   } catch (e) {
     st.textContent = 'Error: ' + e.message;
   }
@@ -842,10 +1157,13 @@ async function askRAG() {
   const btn = document.getElementById('askBtn');
   const status = document.getElementById('status');
   const results = document.getElementById('rag-results');
+  const battleBox = document.getElementById('battle-results');
+  const isBattle = document.getElementById('battleMode').checked;
 
   btn.disabled = true;
   status.classList.remove('hidden');
   results.classList.add('hidden');
+  battleBox.classList.add('hidden');
 
   try {
     const resp = await fetch('/api/ask', {
@@ -856,32 +1174,50 @@ async function askRAG() {
         workspace: document.getElementById('ws-select').value || 'wikipedia_10',
         mode: document.getElementById('mode').value,
         expand: document.getElementById('expand').checked,
-        rerank: document.getElementById('rerank').checked
+        rerank: document.getElementById('rerank').checked,
+        battle: isBattle
       })
     });
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
 
-    document.getElementById('expandedBox').innerHTML = data.expanded_queries.length
+    const expHtml = data.expanded_queries.length
       ? '<b>Expanded Queries:</b> ' + data.expanded_queries.join(' &bull; ')
       : '<b>Query Expansion:</b> Disabled';
     const safeAns = (data.answer || '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/\[Doc\s*(\d+)\]/g, '<span class="cite-tag">[Doc $1]</span>');
-    document.getElementById('answerBox').innerHTML = safeAns;
     const topScore = (data.chunks && data.chunks[0] && data.chunks[0].rerank_score !== undefined) ? data.chunks[0].rerank_score : 1.0;
-    const cb = document.getElementById('confBadge');
-    cb.textContent = topScore >= 0.25 ? 'HIGH CONFIDENCE' : 'LOW CONFIDENCE';
-    cb.className = 'pill ' + (topScore >= 0.25 ? 'ok' : 'bad');
-
     const t = data.timings_ms;
-    document.getElementById('timingsBox').innerHTML = `
+    const timingsHtml = `
       <span class="pill info">Exp: ${t.query_expansion} ms</span>
       <span class="pill info">Hybrid Ret: ${t.hybrid_retrieval} ms</span>
       <span class="pill info">Rerank: ${t.reranking} ms</span>
       <span class="pill ok">SLM: ${t.slm_generation} ms</span>
       <span class="pill ok">Total: ${t.total} ms</span>
     `;
+
+    document.getElementById('expandedBox').innerHTML = expHtml;
+    document.getElementById('answerBox').innerHTML = safeAns;
+    const cb = document.getElementById('confBadge');
+    cb.textContent = topScore >= 0.25 ? 'HIGH CONFIDENCE' : 'LOW CONFIDENCE';
+    cb.className = 'pill ' + (topScore >= 0.25 ? 'ok' : 'bad');
+    document.getElementById('timingsBox').innerHTML = timingsHtml;
+
+    if (isBattle && data.vanilla) {
+      const safeVan = (data.vanilla.answer || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      document.getElementById('vanillaAnswerBox').innerHTML = safeVan;
+      document.getElementById('vanillaTimingBox').innerHTML =
+        `<span class="pill info">Latency: ${data.vanilla.timings_ms} ms</span>`;
+      document.getElementById('battleExpandedBox').innerHTML = expHtml;
+      document.getElementById('battleAnswerBox').innerHTML = safeAns;
+      const bcb = document.getElementById('battleConfBadge');
+      bcb.textContent = topScore >= 0.25 ? 'HIGH CONFIDENCE' : 'LOW CONFIDENCE';
+      bcb.className = 'pill ' + (topScore >= 0.25 ? 'ok' : 'bad');
+      document.getElementById('battleTimingsBox').innerHTML = timingsHtml;
+      battleBox.classList.remove('hidden');
+    }
 
     document.getElementById('chunksBox').innerHTML = data.chunks.map((c, idx) => `
       <div class="chunk-card">
@@ -895,6 +1231,7 @@ async function askRAG() {
     `).join('');
 
     results.classList.remove('hidden');
+    loadTelemetry();
   } catch (err) {
     alert('Error: ' + err.message);
   } finally {
@@ -922,6 +1259,12 @@ class RAGHandler(BaseHTTPRequestHandler):
             self.wfile.write(HTML_PAGE.encode("utf-8"))
         elif self.path == "/api/dashboard-data":
             payload = json.dumps(get_dashboard_data()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(payload)
+        elif self.path == "/api/telemetry":
+            payload = json.dumps({"events": list(TELEMETRY)}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -961,6 +1304,16 @@ class RAGHandler(BaseHTTPRequestHandler):
                 else:
                     added = ws.ingest_text(title=body.get("title", "Custom Document"), text=raw_text)
                 payload = json.dumps({"status": "ingested", "workspace": ws.name, "chunks_added": added}).encode("utf-8")
+            elif self.path == "/api/workspaces/upload":
+                ws = plat.get_workspace(body["workspace"])
+                filename = os.path.basename(body.get("filename", "upload.txt"))
+                raw_bytes = base64.b64decode(body["content_base64"])
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = os.path.join(tmpdir, filename)
+                    with open(tmp_path, "wb") as f:
+                        f.write(raw_bytes)
+                    added = ws.ingest_file(tmp_path)
+                payload = json.dumps({"status": "ingested", "workspace": ws.name, "chunks_added": added}).encode("utf-8")
             elif self.path == "/api/ask":
                 ws_name = body.get("workspace", "wikipedia_10")
                 ws = plat.get_workspace(ws_name)
@@ -970,6 +1323,27 @@ class RAGHandler(BaseHTTPRequestHandler):
                     use_query_expansion=bool(body.get("expand", True)),
                     use_reranker=bool(body.get("rerank", True)),
                 )
+                if body.get("battle"):
+                    from rag_pipeline import OllamaSLM
+                    slm = OllamaSLM(model=ws.config.llm_model)
+                    van_ans, van_ms = slm.generate(
+                        prompt=body["query"],
+                        system="Answer the user's question concisely using only your general knowledge.",
+                    )
+                    res["vanilla"] = {"answer": van_ans, "timings_ms": round(van_ms, 1)}
+                top_sc = res["chunks"][0].get("rerank_score", 1.0) if res.get("chunks") else 0.0
+                t_ms = res.get("timings_ms", {})
+                TELEMETRY.append({
+                    "time": time.strftime("%H:%M:%S"),
+                    "workspace": ws_name,
+                    "mode": body.get("mode", "full"),
+                    "query": body["query"][:80],
+                    "retrieval_ms": t_ms.get("hybrid_retrieval", 0),
+                    "rerank_ms": t_ms.get("reranking", 0),
+                    "slm_ms": t_ms.get("slm_generation", 0),
+                    "total_ms": t_ms.get("total", 0),
+                    "low_conf": bool(top_sc < 0.25),
+                })
                 payload = json.dumps(res).encode("utf-8")
             else:
                 self.send_response(404)
@@ -988,17 +1362,34 @@ class RAGHandler(BaseHTTPRequestHandler):
             self.wfile.write(err_payload)
 
 
+class ReusableHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Interactive NLP & RAG Platform Studio")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
 
-    print("Initializing RAGPlatform workspaces & shared embeddings...")
+    print("Initializing RAGPlatform workspaces & shared embeddings...", flush=True)
     plat = get_platform()
-    print(f"Loaded workspaces: {[w['name'] for w in plat.list_workspaces()]}")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), RAGHandler)
-    print(f"\n✔ Interactive Dashboard running at: http://localhost:{args.port}")
-    print("  Press Ctrl+C to stop.\n")
+    print(f"Loaded workspaces: {[w['name'] for w in plat.list_workspaces()]}", flush=True)
+
+    port = args.port
+    server = None
+    for offset in range(10):
+        try:
+            server = ReusableHTTPServer(("127.0.0.1", port + offset), RAGHandler)
+            port = port + offset
+            break
+        except OSError as e:
+            if offset == 0:
+                print(f"[Notice] Port {port} already in use ({e}); trying next port...", flush=True)
+    if server is None:
+        raise RuntimeError(f"Could not bind any port in range {args.port}-{args.port + 9}")
+
+    print(f"\n✔ Interactive Dashboard running at: http://localhost:{port}", flush=True)
+    print("  Press Ctrl+C to stop.\n", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
