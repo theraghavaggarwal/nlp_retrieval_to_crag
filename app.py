@@ -8,29 +8,25 @@ import argparse
 import pandas as pd
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from hybrid_retriever import HybridRetriever, CrossEncoderReranker
-from rag_pipeline import LocalRAG
+from rag_platform import (
+    RAGPlatform,
+    PipelineConfig,
+    CHUNKER_REGISTRY,
+    RERANKER_REGISTRY,
+    LLM_REGISTRY,
+)
 
 RESULTS_DIR = "result_csv"
 CRAG_RESULTS_DIR = "crag_results"
 
-# Global model cache so strategies switch without reloading weights
-RERANKER = None
-RETRIEVER_CACHE = {}
-RAG_ENGINE = None
+PLATFORM: RAGPlatform | None = None
 
 
-def get_rag(strategy: str) -> LocalRAG:
-    global RERANKER, RETRIEVER_CACHE, RAG_ENGINE
-    if RERANKER is None:
-        RERANKER = CrossEncoderReranker()
-    if strategy not in RETRIEVER_CACHE:
-        RETRIEVER_CACHE[strategy] = HybridRetriever(strategy=strategy)
-    if RAG_ENGINE is None:
-        RAG_ENGINE = LocalRAG(strategy=strategy, slm_model="llama3.2:3b", reranker=RERANKER)
-    RAG_ENGINE.strategy = strategy
-    RAG_ENGINE.retriever = RETRIEVER_CACHE[strategy]
-    return RAG_ENGINE
+def get_platform() -> RAGPlatform:
+    global PLATFORM
+    if PLATFORM is None:
+        PLATFORM = RAGPlatform()
+    return PLATFORM
 
 
 def load_csv_records(filename: str, directory: str = RESULTS_DIR) -> list[dict]:
@@ -85,19 +81,59 @@ HTML_PAGE = """<!DOCTYPE html>
   .tab-btn.active { background: #ffffff; color: #1e3a8a; border-color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
   .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
   .tab-panel { display: none; }
-  .tab-panel.active { display: block; }
+  .tab-panel.active { display: block; animation: fadeIn 0.22s ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .studio-hero {
+    background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%);
+    border: 1px solid #bfdbfe; border-left: 5px solid var(--accent);
+    border-radius: 14px; padding: 18px 22px; margin-bottom: 20px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;
+  }
+  .studio-hero h2 { margin: 0 0 4px; font-size: 18px; color: #1e3a8a; }
+  .studio-hero p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; max-width: 740px; }
+  .phase-banner {
+    background: #ffffff; border: 1px solid var(--border); border-left: 5px solid var(--accent2);
+    border-radius: 12px; padding: 14px 18px; margin-bottom: 18px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  }
+  .phase-banner h3 { margin: 0 0 4px; font-size: 15px; color: #1e3a8a; }
+  .phase-banner p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .grid-studio { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 980px) { .grid-studio { grid-template-columns: 1fr; } }
 
   .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
   .kpi {
-    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
-    border-top: 4px solid var(--accent); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+    border-top: 4px solid var(--accent); box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
   }
+  .kpi:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(37, 99, 235, 0.10); }
   .kpi.green { border-top-color: var(--green); }
   .kpi.amber { border-top-color: var(--amber); }
   .kpi.purple { border-top-color: var(--accent2); }
-  .kpi-label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
-  .kpi-val { font-size: 28px; font-weight: 800; margin: 6px 0 4px; color: var(--text); }
+  .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.6px; }
+  .kpi-val { font-size: 30px; font-weight: 800; margin: 6px 0 4px; color: var(--text); letter-spacing: -0.5px; }
   .kpi-sub { font-size: 12.5px; color: var(--muted); }
+  .status-strip {
+    background: #ffffff; border-bottom: 1px solid var(--border); padding: 8px 28px;
+    display: flex; gap: 20px; align-items: center; font-size: 12.5px; color: var(--muted); flex-wrap: wrap;
+  }
+  .dot-live {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2); margin-right: 6px;
+  }
+  .ws-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .ws-pill {
+    padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; transition: all 0.15s;
+  }
+  .ws-pill:hover { border-color: #2563eb; color: #1d4ed8; }
+  .ws-pill.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+  .cite-tag {
+    display: inline-block; background: #dbeafe; color: #1e40af; font-weight: 700;
+    font-size: 12px; padding: 1px 6px; border-radius: 5px; margin: 0 1px;
+  }
 
   .card {
     background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px;
@@ -127,9 +163,12 @@ HTML_PAGE = """<!DOCTYPE html>
 
   .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; }
   label.lbl { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; font-weight: 700; text-transform: uppercase; }
-  select, input[type="text"] {
+  select, input[type="text"], textarea {
     width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid #cbd5e1;
-    background: #ffffff; color: var(--text); font-size: 14px;
+    background: #ffffff; color: var(--text); font-size: 14px; transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  select:focus, input[type="text"]:focus, textarea:focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
   }
   .toggles { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 14px; }
   .toggle-item { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; font-weight: 500; }
@@ -180,21 +219,32 @@ HTML_PAGE = """<!DOCTYPE html>
 
 <div class="topbar">
   <div class="brand">
-    <h1>NLP Sentence Matching &amp; Local RAG Dashboard</h1>
-    <p>Phase 1: 11-Model Retrieval Study (500 Sentences) &bull; Phase 2: Offline Wikipedia Hybrid RAG + Ollama llama3.2:3b</p>
+    <h1>RAG Platform Studio &amp; NLP Benchmark Suite</h1>
+    <p>Live Multi-Workspace Hybrid RAG (Ollama llama3.2:3b) &bull; Phase 1: 11-Model Study &bull; Phase 2: Chunking &amp; Ablation &bull; Meta CRAG</p>
   </div>
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('overview', this)">Overview</button>
-    <button class="tab-btn" onclick="switchTab('phase1', this)">Phase 1: Models</button>
-    <button class="tab-btn" onclick="switchTab('phase2', this)">Phase 2: Chunking &amp; Ablation</button>
-    <button class="tab-btn" onclick="switchTab('crag', this)">Meta CRAG Benchmark</button>
-    <button class="tab-btn" onclick="switchTab('rag', this)">Live Local RAG</button>
+    <button class="tab-btn active" data-tab="rag" onclick="switchTab('rag', this)">Live RAG Studio</button>
+    <button class="tab-btn" data-tab="overview" onclick="switchTab('overview', this)">Overview</button>
+    <button class="tab-btn" data-tab="phase1" onclick="switchTab('phase1', this)">Phase 1: Models</button>
+    <button class="tab-btn" data-tab="phase2" onclick="switchTab('phase2', this)">Phase 2: Chunking &amp; Ablation</button>
+    <button class="tab-btn" data-tab="crag" onclick="switchTab('crag', this)">Meta CRAG Benchmark</button>
     <button class="btn-sm" onclick="initDashboard()" title="Reload CSV metrics from disk">&#x21bb; Refresh</button>
   </div>
 </div>
 
+<div class="status-strip">
+  <span><span class="dot-live"></span><b>RAG Platform Online</b></span>
+  <span>SLM Engine: <b>Ollama llama3.2:3b</b> (Local Offline)</span>
+  <span>Active Workspaces: <b id="strip-ws-count">1</b></span>
+  <span>Pipeline: <b>TF-IDF + BM25 + MiniLM (RRF) &rarr; Cross-Encoder Reranker</b></span>
+</div>
+
 <div class="container">
-  <div id="tab-overview" class="tab-panel active">
+  <div id="tab-overview" class="tab-panel">
+    <div class="phase-banner">
+      <h3>Architecture &amp; End-to-End Research Summary</h3>
+      <p>How this project evolved from a 11-model sentence-matching benchmark (Phase 1) into a chunked Hybrid RRF + Cross-Encoder RAG pipeline (Phase 2), validated on Meta's CRAG benchmark (Phase 3), and generalized into a multi-workspace RAG Platform.</p>
+    </div>
     <div class="kpi-grid">
       <div class="kpi">
         <div class="kpi-label">Phase 1 Best Hit@1 (500-Set)</div>
@@ -258,6 +308,10 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div id="tab-phase1" class="tab-panel">
+    <div class="phase-banner">
+      <h3>Phase 1: 11-Model Sentence Retrieval Benchmark (500 Sentences &bull; 50 Queries)</h3>
+      <p>Evaluated lexical baselines (TF-IDF, BM25), raw &amp; contrastive fine-tuned BERT variants, Sentence-Transformers (MiniLM, BGE-small), and an LLM baseline across 20 domains. Contrastive fine-tuning lifted BERT Hit@1 by +22.0% (52.0% &rarr; 74.0%), while MiniLM-L6-v2 delivered the best speed-accuracy sweet spot.</p>
+    </div>
     <div class="grid-2">
       <div class="card">
         <h2>
@@ -292,6 +346,10 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div id="tab-phase2" class="tab-panel">
+    <div class="phase-banner">
+      <h3>Phase 2: Document Chunking &amp; Hybrid RAG Ablation (10 Wikipedia Articles &bull; 97,024 Words)</h3>
+      <p>Compared 4 chunking strategies (Recursive, Fixed Overlap, Sentence Window, Semantic) and ran a 5-configuration ablation study proving that combining Query Expansion + Hybrid RRF (TF-IDF + BM25 + MiniLM) + Cross-Encoder Reranking reaches 100.0% Passage Hit@4.</p>
+    </div>
     <div class="grid-2">
       <div class="card">
         <h2>4 Chunking Strategies Comparison</h2>
@@ -312,6 +370,10 @@ HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div id="tab-crag" class="tab-panel">
+    <div class="phase-banner">
+      <h3>Phase 3: Meta CRAG Benchmark &amp; False-Premise Guard (+1 / 0 / -1 Scoring)</h3>
+      <p>Evaluated on Meta's Comprehensive RAG Benchmark (dev_data.jsonl.bz2), where hallucinations are penalized (-1) and honest abstention is neutral (0). Adding our Cross-Encoder confidence guard cut hallucinations by 50% and boosted the net CRAG score from 0.20 to 0.30.</p>
+    </div>
     <div class="kpi-grid">
       <div class="kpi">
         <div class="kpi-label">Vanilla Ollama CRAG Score</div>
@@ -367,45 +429,86 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
   </div>
 
-  <div id="tab-rag" class="tab-panel">
-    <div class="card">
-      <h2>Interactive Local RAG Playground (Offline Ollama llama3.2:3b)</h2>
-      <div class="controls">
-        <div>
-          <label class="lbl">Chunking Strategy</label>
-          <select id="strategy">
-            <option value="recursive" selected>Recursive (Best: 100% Hit@1)</option>
-            <option value="semantic">Semantic (MiniLM Cosine)</option>
-            <option value="sentence_window">Sentence Window</option>
-            <option value="fixed_overlap">Fixed-Size Overlap</option>
-          </select>
+  <div id="tab-rag" class="tab-panel active">
+    <div class="studio-hero">
+      <div>
+        <h2>Live Hybrid RAG Platform Studio</h2>
+        <p>Ask grounded questions across any workspace using <b>TF-IDF + BM25 + MiniLM (RRF)</b>, <b>Cross-Encoder Reranking</b>, and local <b>Ollama llama3.2:3b</b>, or ingest custom documents into an isolated workspace. Want to see how the pipeline was benchmarked? Explore the phases below.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-sm" onclick="switchTabById('overview')">Overview</button>
+        <button class="btn-sm" onclick="switchTabById('phase1')">Phase 1: Models</button>
+        <button class="btn-sm" onclick="switchTabById('phase2')">Phase 2: Chunking</button>
+        <button class="btn-sm" onclick="switchTabById('crag')">Meta CRAG</button>
+      </div>
+    </div>
+
+    <div class="grid-studio">
+      <div class="card">
+        <h2>1. Query Any Workspace (Hybrid RRF + Reranker + SLM)</h2>
+        <div id="ws-pills" class="ws-pills"></div>
+        <div class="controls">
+          <div>
+            <label class="lbl">Active Workspace</label>
+            <select id="ws-select"></select>
+          </div>
+          <div>
+            <label class="lbl">Retrieval Mode</label>
+            <select id="mode">
+              <option value="full" selected>Hybrid (TF-IDF + BM25 + MiniLM RRF)</option>
+              <option value="dense">Dense Only (MiniLM-L6-v2)</option>
+              <option value="lexical">Lexical Only (TF-IDF + BM25)</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label class="lbl">Retrieval Mode</label>
-          <select id="mode">
-            <option value="full" selected>Hybrid (TF-IDF + BM25 + MiniLM RRF)</option>
-            <option value="dense">Dense Only (MiniLM-L6-v2)</option>
-            <option value="lexical">Lexical Only (TF-IDF + BM25)</option>
-          </select>
+
+        <div class="toggles">
+          <label class="toggle-item"><input type="checkbox" id="expand" checked /> Query Expansion (SLM)</label>
+          <label class="toggle-item"><input type="checkbox" id="rerank" checked /> Cross-Encoder Reranker (ms-marco-MiniLM)</label>
+        </div>
+
+        <div class="query-row">
+          <input type="text" id="query" placeholder="Ask any question against the selected workspace..." />
+          <button class="primary" id="askBtn" onclick="askRAG()">Ask Platform</button>
+        </div>
+
+        <div class="presets">
+          <span class="chip" onclick="setQ('Why did global temperatures stay mostly flat before 1970?')">Climate dimming pre-1970</span>
+          <span class="chip" onclick="setQ('How does a qubit differ from a classical bit?')">Qubit vs Classical bit</span>
+          <span class="chip" onclick="setQ('What role did ARPANET play in the history of the Internet?')">ARPANET &amp; Internet</span>
+          <span class="chip" onclick="setQ('What are the four terrestrial planets in the Solar System?')">Terrestrial Planets</span>
         </div>
       </div>
 
-      <div class="toggles">
-        <label class="toggle-item"><input type="checkbox" id="expand" checked /> Query Expansion (SLM)</label>
-        <label class="toggle-item"><input type="checkbox" id="rerank" checked /> Cross-Encoder Reranker (ms-marco-MiniLM)</label>
-      </div>
-
-      <div class="query-row">
-        <input type="text" id="query" placeholder="Ask any question across the 10 Wikipedia articles..." />
-        <button class="primary" id="askBtn" onclick="askRAG()">Ask Local RAG</button>
-      </div>
-
-      <div class="presets">
-        <span class="chip" onclick="setQ('Why did global temperatures stay mostly flat before 1970?')">Climate dimming pre-1970</span>
-        <span class="chip" onclick="setQ('How does a qubit differ from a classical bit?')">Qubit vs Classical bit</span>
-        <span class="chip" onclick="setQ('What role did ARPANET play in the history of the Internet?')">ARPANET &amp; Internet</span>
-        <span class="chip" onclick="setQ('How is genetic information encoded in DNA?')">DNA Base Pairs</span>
-        <span class="chip" onclick="setQ('What are the four terrestrial planets in the Solar System?')">Terrestrial Planets</span>
+      <div class="card">
+        <h2>2. Workspace &amp; Custom Document Ingestion</h2>
+        <div class="controls">
+          <div>
+            <label class="lbl">New Workspace Name</label>
+            <input type="text" id="new-ws-name" placeholder="e.g. company_policies" />
+          </div>
+          <div>
+            <label class="lbl">Chunker Plugin</label>
+            <select id="new-ws-chunker">
+              <option value="recursive" selected>recursive</option>
+              <option value="semantic">semantic</option>
+              <option value="sentence_window">sentence_window</option>
+              <option value="fixed_overlap">fixed_overlap</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label class="lbl">Document Title</label>
+          <input type="text" id="ingest-title" placeholder="e.g. HR Leave Policy 2026" />
+        </div>
+        <div style="margin-bottom:10px">
+          <label class="lbl">Paste Text or Local File Path (.txt, .md, .csv, .json, .pdf)</label>
+          <textarea id="ingest-body" rows="4" placeholder="Paste any custom knowledge base text here..."></textarea>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="primary" onclick="createAndIngest()">Create / Ingest into Workspace</button>
+          <span id="ingest-status" style="font-size:13px;color:var(--green);font-weight:600"></span>
+        </div>
       </div>
     </div>
 
@@ -438,7 +541,12 @@ function switchTab(id, btn) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + id).classList.add('active');
-  btn.classList.add('active');
+  if (btn) btn.classList.add('active');
+}
+function switchTabById(id) {
+  const btn = document.querySelector(`.tab-btn[data-tab="${id}"]`);
+  switchTab(id, btn);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function initDashboard() {
@@ -451,6 +559,62 @@ async function initDashboard() {
   renderQueryExplorer();
   renderPhase2();
   renderCRAG();
+  await loadWorkspaces();
+}
+
+async function loadWorkspaces() {
+  const res = await fetch('/api/workspaces');
+  const data = await res.json();
+  const list = data.workspaces || [];
+  document.getElementById('strip-ws-count').textContent = list.length;
+  const sel = document.getElementById('ws-select');
+  sel.innerHTML = list.map(w =>
+    `<option value="${w.name}">${w.name} (${w.num_chunks} chunks | ${w.config.chunking_strategy})</option>`
+  ).join('') || '<option value="">No workspaces yet</option>';
+  renderWorkspacePills(list);
+}
+
+function renderWorkspacePills(list) {
+  const cur = document.getElementById('ws-select').value;
+  document.getElementById('ws-pills').innerHTML = list.map(w =>
+    `<span class="ws-pill ${w.name === cur ? 'active' : ''}" onclick="selectWs('${w.name}')">${w.name} &bull; ${w.num_chunks} chunks</span>`
+  ).join('');
+}
+
+function selectWs(name) {
+  document.getElementById('ws-select').value = name;
+  document.querySelectorAll('.ws-pill').forEach(p => {
+    p.classList.toggle('active', p.textContent.startsWith(name + ' '));
+  });
+}
+
+async function createAndIngest() {
+  const wsName = document.getElementById('new-ws-name').value.trim();
+  const chunker = document.getElementById('new-ws-chunker').value;
+  const title = document.getElementById('ingest-title').value.trim() || 'Custom Document';
+  const body = document.getElementById('ingest-body').value.trim();
+  const st = document.getElementById('ingest-status');
+  if (!wsName || !body) { alert('Enter both a workspace name and text/file path.'); return; }
+  st.textContent = 'Creating workspace & indexing chunks...';
+  try {
+    await fetch('/api/workspaces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: wsName, chunking_strategy: chunker })
+    });
+    const ing = await fetch('/api/workspaces/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspace: wsName, title, text: body })
+    });
+    const res = await ing.json();
+    if (res.error) throw new Error(res.error);
+    st.textContent = `Indexed ${res.chunks_added} chunks into '${res.workspace}'!`;
+    await loadWorkspaces();
+    document.getElementById('ws-select').value = res.workspace;
+  } catch (e) {
+    st.textContent = 'Error: ' + e.message;
+  }
 }
 
 function renderOverview() {
@@ -492,20 +656,25 @@ function renderPhase1Bars() {
 
 function renderPhase1Scatter() {
   const rows = DASH.metrics_500;
-  const W = 500, H = 260, pad = 40;
+  const W = 520, H = 270, pad = 42;
   const maxLat = Math.max(...rows.map(r => r['Latency (ms/query)']), 20);
+  const sweetW = Math.max(70, (6 / maxLat) * (W - pad * 2));
+  const sweetH = 95;
   const pts = rows.map(r => {
     const x = pad + (r['Latency (ms/query)'] / maxLat) * (W - pad * 2);
     const y = (H - pad) - ((r['Hit@1'] - 45) / 40) * (H - pad * 2);
     const short = r.Model.split(' (')[0].replace('Sentence-Transformers', 'SBERT');
     const col = r['Hit@1'] >= 70 ? '#059669' : '#2563eb';
-    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="${col}" stroke="#ffffff" stroke-width="1.5"/>
-            <text x="${(x + 8).toFixed(1)}" y="${(y + 3).toFixed(1)}" fill="#1e293b" font-size="10" font-weight="600">${short} (${r['Hit@1']}%)</text>`;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="${col}" stroke="#ffffff" stroke-width="2"/>
+            <text x="${(x + 9).toFixed(1)}" y="${(y + 3).toFixed(1)}" fill="#0f172a" font-size="10.5" font-weight="600">${short} (${r['Hit@1']}%)</text>`;
   }).join('');
   document.getElementById('p1-scatter').innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#f8fafc;border-radius:8px;border:1px solid var(--border)">
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#f8fafc;border-radius:10px;border:1px solid var(--border)">
+      <rect x="${pad}" y="${pad}" width="${sweetW.toFixed(1)}" height="${sweetH}" fill="#d1fae5" opacity="0.45" rx="6"/>
+      <text x="${pad + 6}" y="${pad + 14}" fill="#065f46" font-size="9.5" font-weight="700">SWEET SPOT (Fast &amp; Accurate)</text>
       <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="#94a3b8"/>
       <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H-pad}" stroke="#94a3b8"/>
+      <line x1="${pad}" y1="${pad + sweetH}" x2="${W-pad}" y2="${pad + sweetH}" stroke="#cbd5e1" stroke-dasharray="4 4"/>
       <text x="${W/2}" y="${H-10}" fill="#475569" font-size="11" font-weight="600" text-anchor="middle">Query Latency (ms) &rarr;</text>
       <text x="14" y="${H/2}" fill="#475569" font-size="11" font-weight="600" transform="rotate(-90 14,${H/2})" text-anchor="middle">Hit@1 (%) &rarr;</text>
       ${pts}
@@ -684,7 +853,7 @@ async function askRAG() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         query,
-        strategy: document.getElementById('strategy').value,
+        workspace: document.getElementById('ws-select').value || 'wikipedia_10',
         mode: document.getElementById('mode').value,
         expand: document.getElementById('expand').checked,
         rerank: document.getElementById('rerank').checked
@@ -696,7 +865,10 @@ async function askRAG() {
     document.getElementById('expandedBox').innerHTML = data.expanded_queries.length
       ? '<b>Expanded Queries:</b> ' + data.expanded_queries.join(' &bull; ')
       : '<b>Query Expansion:</b> Disabled';
-    document.getElementById('answerBox').textContent = data.answer;
+    const safeAns = (data.answer || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\[Doc\s*(\d+)\]/g, '<span class="cite-tag">[Doc $1]</span>');
+    document.getElementById('answerBox').innerHTML = safeAns;
     const topScore = (data.chunks && data.chunks[0] && data.chunks[0].rerank_score !== undefined) ? data.chunks[0].rerank_score : 1.0;
     const cb = document.getElementById('confBadge');
     cb.textContent = topScore >= 0.25 ? 'HIGH CONFIDENCE' : 'LOW CONFIDENCE';
@@ -754,45 +926,76 @@ class RAGHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(payload)
+        elif self.path == "/api/workspaces":
+            plat = get_platform()
+            payload = json.dumps({
+                "workspaces": plat.list_workspaces(),
+                "plugins": {
+                    "chunkers": list(CHUNKER_REGISTRY.keys()),
+                    "rerankers": list(RERANKER_REGISTRY.keys()),
+                    "llms": list(LLM_REGISTRY.keys()),
+                }
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(payload)
         else:
             self.send_response(404)
             self.end_headers()
 
     def do_POST(self):
-        if self.path == "/api/ask":
-            length = int(self.headers.get("Content-Length", 0))
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
-            try:
-                rag = get_rag(body.get("strategy", "recursive"))
-                res = rag.answer(
-                    query=body["query"],
+        length = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+        try:
+            plat = get_platform()
+            if self.path == "/api/workspaces":
+                cfg = PipelineConfig(chunking_strategy=body.get("chunking_strategy", "recursive"))
+                ws = plat.create_workspace(body["name"], config=cfg)
+                payload = json.dumps({"status": "created", "workspace": ws.info()}).encode("utf-8")
+            elif self.path == "/api/workspaces/ingest":
+                ws = plat.get_workspace(body["workspace"])
+                raw_text = body.get("text", "").strip()
+                if os.path.isfile(raw_text):
+                    added = ws.ingest_file(raw_text)
+                else:
+                    added = ws.ingest_text(title=body.get("title", "Custom Document"), text=raw_text)
+                payload = json.dumps({"status": "ingested", "workspace": ws.name, "chunks_added": added}).encode("utf-8")
+            elif self.path == "/api/ask":
+                ws_name = body.get("workspace", "wikipedia_10")
+                ws = plat.get_workspace(ws_name)
+                res = ws.query(
+                    question=body["query"],
+                    mode=body.get("mode", "full"),
                     use_query_expansion=bool(body.get("expand", True)),
                     use_reranker=bool(body.get("rerank", True)),
-                    retrieval_mode=body.get("mode", "full"),
                 )
                 payload = json.dumps(res).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
+            else:
+                self.send_response(404)
                 self.end_headers()
-                self.wfile.write(payload)
-            except Exception as e:
-                err_payload = json.dumps({"error": str(e)}).encode("utf-8")
-                self.send_response(500)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(err_payload)
-        else:
-            self.send_response(404)
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
+            self.wfile.write(payload)
+        except Exception as e:
+            err_payload = json.dumps({"error": str(e)}).encode("utf-8")
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(err_payload)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Interactive NLP & Local RAG Dashboard")
+    parser = argparse.ArgumentParser(description="Interactive NLP & RAG Platform Studio")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
 
-    print("Pre-loading default 'recursive' retriever & Cross-Encoder...")
-    get_rag("recursive")
+    print("Initializing RAGPlatform workspaces & shared embeddings...")
+    plat = get_platform()
+    print(f"Loaded workspaces: {[w['name'] for w in plat.list_workspaces()]}")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), RAGHandler)
     print(f"\n✔ Interactive Dashboard running at: http://localhost:{args.port}")
     print("  Press Ctrl+C to stop.\n")

@@ -105,6 +105,27 @@ Open **http://localhost:8000** in your browser (`Ctrl+C` to stop).
 
 ---
 
+## Architecture: From Product to Generalized Platform (`rag_platform/`)
+
+Originally built as a 3-phase benchmark product, the codebase now exposes a **generalized, multi-workspace RAG Platform** ([`rag_platform/`](rag_platform/__init__.py)) so any user or developer can bring their own documents and swap pipeline components:
+
+- **Multi-Workspace Isolation**: Create independent knowledge bases (`workspaces/<name>/`) alongside the default `wikipedia_10` workspace.
+- **Pluggable Registry (`rag_platform/registry.py`)**: Register custom chunkers (`@register_chunker`), retrievers (`@register_retriever`), rerankers (`@register_reranker`), or LLM providers (`@register_llm`).
+- **Universal Ingestion (`rag_platform/ingestion.py`)**: Ingest raw text or `.txt`, `.md`, `.csv`, `.json`, and `.pdf` files.
+- **Platform Studio UI & REST API (`app.py`)**: `GET /api/workspaces`, `POST /api/workspaces`, `POST /api/workspaces/ingest`, and `POST /api/ask`.
+
+```python
+from rag_platform import RAGPlatform, PipelineConfig
+
+plat = RAGPlatform()
+ws = plat.create_workspace("my_docs", PipelineConfig(chunking_strategy="recursive"))
+ws.ingest_file("notes.md")
+result = ws.query("Summarize the key findings")
+print(result["answer"])
+```
+
+---
+
 ## Project Map
 
 - `tfidf.py`, `bm25.py`, `word2vec.py`, `glove.py`, `bert.py`, `sbert.py`, `baai.py`, `bert_qa.py`, `llm_baseline.py`: Phase 1 retrieval implementations.

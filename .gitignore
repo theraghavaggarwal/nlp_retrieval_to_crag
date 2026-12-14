@@ -21,3 +21,5 @@ ground_truth_50.csv
 CRAG-main.zip
 conversation_transcript.txt
 *.docx
+
+/workspaces/
