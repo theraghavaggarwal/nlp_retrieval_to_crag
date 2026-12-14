@@ -100,7 +100,7 @@ HTML_PAGE = """<!DOCTYPE html>
     margin-bottom: 18px;
   }
   .cfg-item-lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
-  .cfg-item-val { font-size: 13.5px; font-weight: 600; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .cfg-item-val { font-size: 13.5px; font-weight: 600; color: #111827; }
   .status-running {
     display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;
     border: 1px solid #22c55e; color: #15803d; background: #f0fdf4; letter-spacing: 0.3px;
@@ -126,6 +126,17 @@ HTML_PAGE = """<!DOCTYPE html>
     background: #f9fafb; border: 1px solid var(--border); border-radius: 6px; padding: 12px;
     font-size: 12.5px; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 360px;
   }
+  .glossary-card {
+    background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; margin-top: 20px;
+  }
+  .glossary-card h3 {
+    margin: 0 0 12px; font-size: 13.5px; font-weight: 600; color: #111827; text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .glossary-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px 18px;
+  }
+  .glossary-item { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .glossary-item b { color: #111827; }
   .tab-panel { display: none; }
   .tab-panel.active { display: block; animation: fadeIn 0.22s ease-out; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -207,21 +218,21 @@ HTML_PAGE = """<!DOCTYPE html>
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04); transition: border-color 0.2s, box-shadow 0.2s;
   }
   .card:hover { border-color: #cbd5e1; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07); }
-  .card h2 { margin: 0 0 14px; font-size: 16.5px; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; }
+  .card h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; color: #111827; display: flex; justify-content: space-between; align-items: center; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
 
   .bar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; }
-  .bar-label { width: 220px; flex-shrink: 0; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bar-track { flex: 1; height: 22px; background: #f1f5f9; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #38bdf8); border-radius: 5px; transition: width 0.4s ease; }
-  .bar-fill.green { background: linear-gradient(90deg, #059669, #34d399); }
-  .bar-fill.purple { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
-  .bar-val { width: 95px; text-align: right; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+  .bar-label { width: 220px; flex-shrink: 0; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-track { flex: 1; height: 20px; background: #f3f4f6; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; background: #2563eb; border-radius: 4px; transition: width 0.4s ease; }
+  .bar-fill.green { background: #16a34a; }
+  .bar-fill.purple { background: #4f46e5; }
+  .bar-val { width: 95px; text-align: right; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
-  th { background: #f1f5f9; color: #334155; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 700; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { background: #f9fafb; color: #4b5563; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600; }
   tr:hover td { background: #f8fafc; }
   .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
   .pill.ok { background: #d1fae5; color: #065f46; }
@@ -375,6 +386,15 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
       </div>
     </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>Hit@K:</b> Percentage of test queries where the true match appears inside the top K retrieved results.</div>
+        <div class="glossary-item"><b>MRR (Mean Reciprocal Rank):</b> Average of 1 / rank for the first correct match (1.0 means always ranked first).</div>
+        <div class="glossary-item"><b>RRF (Reciprocal Rank Fusion):</b> Rank-averaging formula that merges lexical and dense search lists without score scaling.</div>
+        <div class="glossary-item"><b>CRAG (Comprehensive RAG Benchmark):</b> Meta evaluation standard scoring +1 for correct, 0 for abstention, and -1 for hallucination.</div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-phase1" class="tab-panel">
@@ -413,6 +433,17 @@ HTML_PAGE = """<!DOCTYPE html>
       </h2>
       <table id="q-table"></table>
     </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>BERT:</b> Bidirectional Encoder Representations from Transformers; tested with CLS pooling, Mean pooling, and QA heads.</div>
+        <div class="glossary-item"><b>SBERT / MiniLM:</b> Sentence-BERT bi-encoder trained with contrastive learning so cosine similarity reflects semantic meaning.</div>
+        <div class="glossary-item"><b>BAAI BGE:</b> Beijing Academy of AI General Embedding (bge-small-en-v1.5), a compact high-accuracy dense retriever.</div>
+        <div class="glossary-item"><b>Hit@1 / Hit@3 / Hit@5:</b> Recall rate at rank 1, rank 3, or rank 5 across the 500-sentence benchmark.</div>
+        <div class="glossary-item"><b>MRR:</b> Mean Reciprocal Rank; measures how high the ground-truth sentence ranks on average.</div>
+        <div class="glossary-item"><b>Latency (ms/query):</b> Average time in milliseconds to encode a query and score all 500 candidate sentences.</div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-phase2" class="tab-panel">
@@ -436,6 +467,17 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="card">
       <h2>Verified Local RAG Q&amp;A Outputs (Ollama llama3.2:3b)</h2>
       <div id="qa-cards"></div>
+    </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>Recursive chunking:</b> Splits text hierarchically by paragraphs, sentences, and words to preserve semantic boundaries.</div>
+        <div class="glossary-item"><b>Fixed overlap:</b> Splits text into fixed-size character windows with overlapping edges.</div>
+        <div class="glossary-item"><b>Sentence window:</b> Indexes individual sentences while attaching surrounding context sentences.</div>
+        <div class="glossary-item"><b>Semantic chunking:</b> Groups consecutive sentences based on embedding similarity shifts.</div>
+        <div class="glossary-item"><b>Ablation study:</b> Systematically toggles Query Expansion, Hybrid RRF, and Reranking to measure each stage's lift.</div>
+        <div class="glossary-item"><b>SLM Fact Accuracy:</b> Percentage of generated answers verified as factually grounded in retrieved passages.</div>
+      </div>
     </div>
   </div>
 
@@ -497,6 +539,17 @@ HTML_PAGE = """<!DOCTYPE html>
       </h2>
       <table id="crag-details-table"></table>
     </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>CRAG:</b> Meta's Comprehensive RAG Benchmark (dev_data.jsonl.bz2) testing factual accuracy and hallucination control.</div>
+        <div class="glossary-item"><b>Correct (+1):</b> Model gives a factually accurate, grounded answer matching ground truth.</div>
+        <div class="glossary-item"><b>Missing (0):</b> Model honestly abstains ("I don't know") when evidence is missing, avoiding a penalty.</div>
+        <div class="glossary-item"><b>Hallucination (-1):</b> Model fabricates an incorrect or unsupported claim, receiving a -1 penalty.</div>
+        <div class="glossary-item"><b>Net CRAG Score:</b> (% Correct) minus (% Hallucination) on a -1.0 to +1.0 scale.</div>
+        <div class="glossary-item"><b>False-premise guard:</b> Cross-Encoder confidence threshold that triggers safe abstention before generation.</div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-rag" class="tab-panel active">
@@ -507,9 +560,9 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="config-bar">
       <div><div class="cfg-item-lbl">Host</div><div class="cfg-item-val">127.0.0.1</div></div>
       <div><div class="cfg-item-lbl">Port</div><div class="cfg-item-val">8000</div></div>
-      <div><div class="cfg-item-lbl">SLM Engine</div><div class="cfg-item-val">ollama / llama3.2:3b</div></div>
-      <div><div class="cfg-item-lbl">Retrieval Pipeline</div><div class="cfg-item-val">TF-IDF + BM25 + MiniLM (RRF)</div></div>
-      <div><div class="cfg-item-lbl">Reranker</div><div class="cfg-item-val">ms-marco-MiniLM-L-6-v2</div></div>
+      <div><div class="cfg-item-lbl">Inference engine</div><div class="cfg-item-val">Ollama Llama 3.2 3B (Local)</div></div>
+      <div><div class="cfg-item-lbl">Hybrid retrieval architecture</div><div class="cfg-item-val">Lexical (TF IDF, BM25) + Dense (MiniLM L6 v2) RRF</div></div>
+      <div><div class="cfg-item-lbl">Semantic reranking engine</div><div class="cfg-item-val">MS MARCO MiniLM L6 v2 Cross Encoder</div></div>
     </div>
 
     <div class="sec-hdr">
@@ -550,9 +603,9 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
 
         <div class="toggles">
-          <label class="toggle-item"><input type="checkbox" id="expand" checked /> Query Expansion (SLM)</label>
-          <label class="toggle-item"><input type="checkbox" id="rerank" checked /> Cross-Encoder Reranker (ms-marco-MiniLM)</label>
-          <label class="toggle-item"><input type="checkbox" id="battleMode" /> ⚔️ Battle Mode (Vanilla LLM vs. Hybrid RAG)</label>
+          <label class="toggle-item"><input type="checkbox" id="expand" checked /> Query expansion (SLM)</label>
+          <label class="toggle-item"><input type="checkbox" id="rerank" checked /> Cross encoder reranker (MS MARCO MiniLM)</label>
+          <label class="toggle-item"><input type="checkbox" id="battleMode" /> ⚔️ Battle mode (Vanilla LLM vs. Hybrid RAG)</label>
         </div>
 
         <div class="query-row">
@@ -578,10 +631,10 @@ HTML_PAGE = """<!DOCTYPE html>
           <div>
             <label class="lbl">Chunker Plugin</label>
             <select id="new-ws-chunker">
-              <option value="recursive" selected>recursive</option>
-              <option value="semantic">semantic</option>
-              <option value="sentence_window">sentence_window</option>
-              <option value="fixed_overlap">fixed_overlap</option>
+              <option value="recursive" selected>Recursive</option>
+              <option value="semantic">Semantic</option>
+              <option value="sentence_window">Sentence window</option>
+              <option value="fixed_overlap">Fixed overlap</option>
             </select>
           </div>
         </div>
@@ -663,6 +716,17 @@ HTML_PAGE = """<!DOCTYPE html>
         <div id="chart-lat"></div>
       </div>
     </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>RAG (Retrieval-Augmented Generation):</b> Grounds LLM answers in retrieved workspace passages rather than pretraining memory alone.</div>
+        <div class="glossary-item"><b>RRF (Reciprocal Rank Fusion):</b> Combines TF-IDF, BM25, and MiniLM rankings into one fused candidate list.</div>
+        <div class="glossary-item"><b>TF-IDF:</b> Term Frequency–Inverse Document Frequency; weights exact keyword matches by rarity.</div>
+        <div class="glossary-item"><b>BM25:</b> Probabilistic lexical ranking function with term saturation and document-length normalization.</div>
+        <div class="glossary-item"><b>SLM (Small Language Model):</b> Compact local model (Ollama Llama 3.2 3B) running offline for expansion and synthesis.</div>
+        <div class="glossary-item"><b>Cross-Encoder:</b> Pairwise reranker (MS MARCO MiniLM) that jointly scores query and passage for high precision.</div>
+      </div>
+    </div>
   </div>
 
   <div id="tab-logs" class="tab-panel">
@@ -672,6 +736,15 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
     <div class="card scroll-x" style="padding:0">
       <table id="logs-table"></table>
+    </div>
+    <div class="glossary-card">
+      <h3>Abbreviations &amp; Definitions</h3>
+      <div class="glossary-grid">
+        <div class="glossary-item"><b>Ret (ms):</b> Time spent executing Hybrid RRF retrieval (TF-IDF + BM25 + MiniLM) in milliseconds.</div>
+        <div class="glossary-item"><b>Rerank (ms):</b> Time spent rescoring top candidates with the Cross-Encoder reranker.</div>
+        <div class="glossary-item"><b>SLM (ms):</b> Time spent generating the final cited answer with local Ollama Llama 3.2 3B.</div>
+        <div class="glossary-item"><b>High / Low confidence:</b> Indicates whether the top Cross-Encoder score met the grounding threshold (&ge; 0.25).</div>
+      </div>
     </div>
   </div>
 </div>
@@ -717,6 +790,21 @@ async function initDashboard() {
   await loadTelemetry();
 }
 
+function prettyLabel(str) {
+  if (!str) return '';
+  const map = {
+    'ms-marco-minilm': 'MS MARCO MiniLM',
+    'llama3.2:3b': 'Llama 3.2 3B',
+    'full': 'Hybrid',
+    'dense': 'Dense only',
+    'lexical': 'Lexical only',
+  };
+  const low = String(str).toLowerCase().trim();
+  if (map[low]) return map[low];
+  const cleaned = String(str).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 async function loadWorkspaces() {
   const res = await fetch('/api/workspaces');
   const data = await res.json();
@@ -725,7 +813,7 @@ async function loadWorkspaces() {
   document.getElementById('strip-ws-count').textContent = list.length;
   const sel = document.getElementById('ws-select');
   sel.innerHTML = list.map(w =>
-    `<option value="${w.name}">${w.name} (${w.num_chunks} chunks | ${w.config.chunking_strategy})</option>`
+    `<option value="${w.name}">${prettyLabel(w.name)} (${w.num_chunks} chunks | ${prettyLabel(w.config.chunking_strategy)})</option>`
   ).join('') || '<option value="">No workspaces yet</option>';
   renderWorkspacePills(list);
   renderServeTable();
@@ -733,19 +821,19 @@ async function loadWorkspaces() {
 
 function renderServeTable() {
   const filter = (document.getElementById('ws-filter')?.value || '').toLowerCase();
-  const rows = WORKSPACES.filter(w => !filter || w.name.toLowerCase().includes(filter));
+  const rows = WORKSPACES.filter(w => !filter || w.name.toLowerCase().includes(filter) || prettyLabel(w.name).toLowerCase().includes(filter));
   let html = `<tr>
     <th>Workspace name</th><th>Route prefix</th><th>Status</th><th>Chunker</th>
-    <th>Chunks</th><th>Reranker / LLM</th><th>Workspace config</th>
+    <th>Chunks</th><th>Reranker and LLM</th><th>Workspace config</th>
   </tr>`;
   rows.forEach(w => {
     html += `<tr>
-      <td><button class="link-btn" onclick="selectWs('${w.name}')">${w.name}</button></td>
+      <td><button class="link-btn" onclick="selectWs('${w.name}')">${prettyLabel(w.name)}</button></td>
       <td style="font-family:monospace;font-size:12.5px">/api/ask?ws=${w.name}</td>
-      <td><span class="status-running">RUNNING</span></td>
-      <td><span class="pill info">${w.config.chunking_strategy}</span></td>
+      <td><span class="status-running">Running</span></td>
+      <td><span class="pill info">${prettyLabel(w.config.chunking_strategy)}</span></td>
       <td><b>${w.num_chunks.toLocaleString()}</b></td>
-      <td style="font-size:12.5px;color:var(--muted)">${w.config.reranker} &bull; ${w.config.llm_model}</td>
+      <td style="font-size:12.5px;color:var(--muted)">${prettyLabel(w.config.reranker)} &bull; ${prettyLabel(w.config.llm_model)}</td>
       <td><button class="link-btn" onclick="viewWsConfig('${w.name}')">View</button></td>
     </tr>`;
   });
@@ -755,7 +843,7 @@ function renderServeTable() {
 function viewWsConfig(name) {
   const ws = WORKSPACES.find(w => w.name === name);
   if (!ws) return;
-  document.getElementById('cfg-modal-title').textContent = `Workspace Config: ${ws.name}`;
+  document.getElementById('cfg-modal-title').textContent = `Workspace config: ${prettyLabel(ws.name)}`;
   document.getElementById('cfg-modal-body').textContent = JSON.stringify(ws.config, null, 2);
   document.getElementById('cfg-modal').classList.remove('hidden');
 }
@@ -821,14 +909,14 @@ function renderLogsTable() {
     ev.forEach(e => {
       html += `<tr>
         <td style="font-family:monospace;font-size:12px">${e.time}</td>
-        <td><b>${e.workspace}</b></td>
-        <td><span class="pill info">${e.mode}</span></td>
+        <td><b>${prettyLabel(e.workspace)}</b></td>
+        <td><span class="pill info">${prettyLabel(e.mode)}</span></td>
         <td>${e.query}</td>
         <td>${e.retrieval_ms}</td>
         <td>${e.rerank_ms}</td>
         <td>${e.slm_ms}</td>
         <td><b>${e.total_ms}</b></td>
-        <td><span class="pill ${e.low_conf ? 'bad' : 'ok'}">${e.low_conf ? 'LOW CONF' : 'HIGH CONF'}</span></td>
+        <td><span class="pill ${e.low_conf ? 'bad' : 'ok'}">${e.low_conf ? 'Low confidence' : 'High confidence'}</span></td>
       </tr>`;
     });
   }
@@ -838,14 +926,14 @@ function renderLogsTable() {
 function renderWorkspacePills(list) {
   const cur = document.getElementById('ws-select').value;
   document.getElementById('ws-pills').innerHTML = list.map(w =>
-    `<span class="ws-pill ${w.name === cur ? 'active' : ''}" onclick="selectWs('${w.name}')">${w.name} &bull; ${w.num_chunks} chunks</span>`
+    `<span class="ws-pill ${w.name === cur ? 'active' : ''}" data-ws="${w.name}" onclick="selectWs('${w.name}')">${prettyLabel(w.name)} &bull; ${w.num_chunks} chunks</span>`
   ).join('');
 }
 
 function selectWs(name) {
   document.getElementById('ws-select').value = name;
   document.querySelectorAll('.ws-pill').forEach(p => {
-    p.classList.toggle('active', p.textContent.startsWith(name + ' '));
+    p.classList.toggle('active', p.dataset.ws === name);
   });
 }
 
@@ -1037,15 +1125,15 @@ function renderQueryExplorer() {
 function renderPhase2() {
   document.getElementById('chunk-bars').innerHTML = DASH.chunking.map(r => `
     <div class="bar-row">
-      <div class="bar-label">${r['Chunking Strategy']}</div>
+      <div class="bar-label">${prettyLabel(r['Chunking Strategy'])}</div>
       <div class="bar-track"><div class="bar-fill" style="width:${r['Article Hit@1 (%)']}%"></div></div>
       <div class="bar-val">${r['Article Hit@1 (%)']}%</div>
     </div>
   `).join('');
 
-  let chHtml = `<tr><th>Strategy</th><th>Chunks</th><th>Hit@1</th><th>Hit@4</th><th>Conf</th><th>ms</th></tr>`;
+  let chHtml = `<tr><th>Strategy</th><th>Chunks</th><th>Hit@1</th><th>Hit@4</th><th>Conf</th><th>Latency (ms)</th></tr>`;
   DASH.chunking.forEach(r => {
-    chHtml += `<tr><td><b>${r['Chunking Strategy']}</b></td><td>${r['Total Chunks']}</td>
+    chHtml += `<tr><td><b>${prettyLabel(r['Chunking Strategy'])}</b></td><td>${r['Total Chunks']}</td>
       <td><span class="pill ok">${r['Article Hit@1 (%)']}%</span></td><td>${r['Article Hit@4 (%)']}%</td>
       <td>${r['Avg Rerank Conf']}</td><td>${r['Avg Latency (ms)']}</td></tr>`;
   });
@@ -1053,15 +1141,15 @@ function renderPhase2() {
 
   document.getElementById('abl-bars').innerHTML = DASH.ablation.map(r => `
     <div class="bar-row">
-      <div class="bar-label" title="${r.Configuration}">${r.Configuration}</div>
+      <div class="bar-label" title="${r.Configuration}">${prettyLabel(r.Configuration)}</div>
       <div class="bar-track"><div class="bar-fill green" style="width:${r['Passage Hit@1 (%)']}%"></div></div>
       <div class="bar-val">${r['Passage Hit@1 (%)']}% Hit@1</div>
     </div>
   `).join('');
 
-  let abHtml = `<tr><th>Config</th><th>Pass Hit@1</th><th>Pass Hit@4</th><th>MRR</th><th>Ret ms</th><th>SLM Fact</th></tr>`;
+  let abHtml = `<tr><th>Configuration</th><th>Pass Hit@1</th><th>Pass Hit@4</th><th>MRR</th><th>Ret (ms)</th><th>SLM Fact</th></tr>`;
   DASH.ablation.forEach(r => {
-    abHtml += `<tr><td><b>${r.Configuration}</b></td>
+    abHtml += `<tr><td><b>${prettyLabel(r.Configuration)}</b></td>
       <td>${r['Passage Hit@1 (%)']}%</td><td>${r['Passage Hit@4 (%)']}%</td>
       <td>${r['Passage MRR']}</td><td>${r['Retrieval Latency (ms)']}</td>
       <td>${r['SLM Fact Accuracy (%)'] !== 'N/A' ? '<span class="pill ok">' + r['SLM Fact Accuracy (%)'] + '%</span>' : '—'}</td></tr>`;
@@ -1071,7 +1159,7 @@ function renderPhase2() {
   document.getElementById('qa-cards').innerHTML = DASH.rag_qa.map((r, i) => `
     <div class="qa-card">
       <div class="qa-q">Q${i+1}: ${r.question}
-        <span class="pill info" style="margin-left:8px">${r.top1_retrieved_article} (${r.top1_rerank_score})</span>
+        <span class="pill info" style="margin-left:8px">${prettyLabel(r.top1_retrieved_article)} (${r.top1_rerank_score})</span>
       </div>
       <div class="qa-a">${r.answer}</div>
     </div>
@@ -1133,11 +1221,11 @@ function renderCRAGDetails() {
     const cls = r.crag_grade === 1 ? 'ok' : (r.crag_grade === 0 ? 'info' : 'bad');
     html += `<tr>
       <td><b>${r.model.includes('Hybrid') ? 'Hybrid CRAG' : 'Vanilla'}</b></td>
-      <td>${r.question_type}</td>
+      <td>${prettyLabel(r.question_type)}</td>
       <td>${r.query}</td>
       <td>${r.ground_truth}</td>
       <td>${r.prediction}</td>
-      <td><span class="pill ${cls}">${r.grade_label}</span></td>
+      <td><span class="pill ${cls}">${prettyLabel(r.grade_label)}</span></td>
       <td style="color:var(--muted);font-size:12px">${r.judge_explanation}</td>
     </tr>`;
   });
