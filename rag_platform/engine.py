@@ -294,6 +294,128 @@ class Workspace:
             },
         }
 
+    def query_stream(
+        self,
+        question: str,
+        mode: str = "full",
+        use_query_expansion: Optional[bool] = None,
+        use_reranker: Optional[bool] = None,
+        history: Optional[List[Dict]] = None,
+    ):
+        """Stream retrieval metadata first, then Ollama tokens in real time."""
+        if not self.chunks:
+            msg = "Workspace has no indexed documents yet. Please ingest documents first."
+            yield {"type": "retrieval", "workspace": self.name, "query": question, "expanded_queries": [], "chunks": [],
+                   "timings_ms": {"query_expansion": 0, "hybrid_retrieval": 0, "reranking": 0}}
+            yield {"type": "token", "token": msg}
+            yield {"type": "done", "answer": msg,
+                   "timings_ms": {"query_expansion": 0, "hybrid_retrieval": 0, "reranking": 0, "slm_generation": 0, "total": 0}}
+            return
+
+        slm = self._get_llm()
+        do_expand = self.config.use_query_expansion if use_query_expansion is None else use_query_expansion
+        do_rerank = (self.config.reranker != "none") if use_reranker is None else use_reranker
+
+        hist = (history or [])[-6:]
+        prior_users = [h.get("content", "") for h in hist if h.get("role") == "user" and h.get("content")]
+        retrieval_base = [question]
+        if prior_users and len(question.split()) <= 8:
+            retrieval_base.append(f"{prior_users[-1]} {question}")
+
+        expanded_queries, exp_ms = [], 0.0
+        if do_expand:
+            sys_p = (
+                "You are a search query optimizer. Output ONLY 2 alternative search queries "
+                "(one per line, no numbering) using synonyms or related terms."
+            )
+            try:
+                raw, exp_ms = slm.generate(f"Question: {question}\nAlternative queries:", system=sys_p, temperature=0.3, max_tokens=80)
+                lines = [re.sub(r"^[\d\.\-\*\s]+", "", l).strip() for l in raw.splitlines()]
+                expanded_queries = [l for l in lines if len(l) > 6][:2]
+            except Exception:
+                expanded_queries = []
+
+        t0 = time.time()
+        candidates = self.retrieve(retrieval_base + expanded_queries, mode=mode, top_k=self.config.top_k_retrieve)
+        ret_ms = (time.time() - t0) * 1000
+
+        t1 = time.time()
+        reranker_key = self.config.reranker if do_rerank else "none"
+        reranker = self._get_reranker(reranker_key)
+        final_chunks = reranker.rerank(question, candidates, top_n=self.config.top_n_context)
+        rer_ms = (time.time() - t1) * 1000
+
+        yield {
+            "type": "retrieval",
+            "workspace": self.name,
+            "query": question,
+            "expanded_queries": expanded_queries,
+            "chunks": final_chunks,
+            "timings_ms": {
+                "query_expansion": round(exp_ms, 1),
+                "hybrid_retrieval": round(ret_ms, 1),
+                "reranking": round(rer_ms, 1),
+            },
+        }
+
+        top_conf = final_chunks[0].get("rerank_score", 1.0) if final_chunks else 0.0
+        if not final_chunks or (do_rerank and top_conf < self.config.abstention_threshold):
+            msg = "I do not have enough high-confidence information in this workspace to answer that question."
+            yield {"type": "token", "token": msg}
+            yield {
+                "type": "done",
+                "answer": msg,
+                "timings_ms": {
+                    "query_expansion": round(exp_ms, 1),
+                    "hybrid_retrieval": round(ret_ms, 1),
+                    "reranking": round(rer_ms, 1),
+                    "slm_generation": 0.0,
+                    "total": round(exp_ms + ret_ms + rer_ms, 1),
+                },
+            }
+            return
+
+        ctx_blocks = [
+            f"[Doc {i}] (Source: {c['article']} | Chunk: {c['chunk_id']} | Conf: {c.get('rerank_score', 0.0):.2f})\n{c['text']}"
+            for i, c in enumerate(final_chunks, 1)
+        ]
+        hist_text = ""
+        if hist:
+            hist_lines = [f"{h.get('role', 'user').upper()}: {str(h.get('content', ''))[:240]}" for h in hist[-4:]]
+            hist_text = "RECENT CONVERSATION:\n" + "\n".join(hist_lines) + "\n\n"
+
+        sys_prompt = (
+            "You are MARIA, a precise factual research assistant. Answer STRICTLY using the provided context documents. "
+            "Cite sources inline using [Doc 1], [Doc 2], etc. "
+            "If the context does not contain the answer, say 'I do not have enough information in the provided documents.'"
+        )
+        user_prompt = hist_text + "CONTEXT:\n" + "\n\n---\n\n".join(ctx_blocks) + f"\n\nQUESTION: {question}\n\nCITED ANSWER:"
+
+        full_answer = []
+        gen_ms = 0.0
+        if hasattr(slm, "generate_stream"):
+            for tok, is_done, elapsed in slm.generate_stream(user_prompt, system=sys_prompt, temperature=0.1, max_tokens=300):
+                gen_ms = elapsed
+                if tok:
+                    full_answer.append(tok)
+                    yield {"type": "token", "token": tok}
+        else:
+            ans, gen_ms = slm.generate(user_prompt, system=sys_prompt, temperature=0.1, max_tokens=300)
+            full_answer.append(ans)
+            yield {"type": "token", "token": ans}
+
+        yield {
+            "type": "done",
+            "answer": "".join(full_answer).strip(),
+            "timings_ms": {
+                "query_expansion": round(exp_ms, 1),
+                "hybrid_retrieval": round(ret_ms, 1),
+                "reranking": round(rer_ms, 1),
+                "slm_generation": round(gen_ms, 1),
+                "total": round(exp_ms + ret_ms + rer_ms + gen_ms, 1),
+            },
+        }
+
     def info(self) -> Dict:
         articles = sorted({c["article"] for c in self.chunks})
         return {

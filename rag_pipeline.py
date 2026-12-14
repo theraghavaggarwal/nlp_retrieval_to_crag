@@ -4,6 +4,7 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 import re
+import json
 import time
 import argparse
 import requests
@@ -43,6 +44,34 @@ class OllamaSLM:
         resp.raise_for_status()
         elapsed_ms = (time.time() - t0) * 1000
         return resp.json().get("response", "").strip(), elapsed_ms
+
+    def generate_stream(self, prompt: str, system: str = "", temperature: float = 0.2, max_tokens: int = 400):
+        """Yield (token_text, is_done, elapsed_ms) tuples from local Ollama streaming API."""
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": True,
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+            }
+        }
+        if system:
+            payload["system"] = system
+
+        t0 = time.time()
+        with self.session.post(self.base_url, json=payload, stream=True, timeout=120) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                chunk = json.loads(line)
+                tok = chunk.get("response", "")
+                done = bool(chunk.get("done", False))
+                elapsed_ms = (time.time() - t0) * 1000
+                yield tok, done, elapsed_ms
+                if done:
+                    break
 
 
 class LocalRAG:

@@ -200,6 +200,14 @@ HTML_PAGE = """<!DOCTYPE html>
   }
   .battle-col.vanilla { border-top: 4px solid var(--amber); }
   .battle-col.rag { border-top: 4px solid var(--green); }
+  .chat-thread {
+    max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    padding: 4px 2px;
+  }
+  .chat-msg { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.55; max-width: 90%; }
+  .chat-msg.user { align-self: flex-end; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
+  .chat-msg.assistant { align-self: flex-start; background: #f9fafb; border: 1px solid var(--border); color: var(--text); }
+  .chat-role { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px; color: var(--muted); }
 
   .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
   .kpi {
@@ -707,6 +715,14 @@ HTML_PAGE = """<!DOCTYPE html>
         <div id="battleAnswerBox" class="answer-box"></div>
         <div id="battleTimingsBox" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"></div>
       </div>
+    </div>
+
+    <div id="chat-history-card" class="card hidden" style="border-top:3px solid #0891b2">
+      <h2>
+        <span>Conversation History (Multi-Turn Memory)</span>
+        <button class="btn-sm" onclick="clearChatHistory()">Clear Chat</button>
+      </h2>
+      <div id="chat-history-box" class="chat-thread"></div>
     </div>
 
     <div id="rag-results" class="grid-2 hidden">
@@ -1264,6 +1280,62 @@ function renderCRAGDetails() {
 
 let LAST_CHUNKS = [];
 let LAST_QUERY = '';
+let CHAT_HISTORY = [];
+
+function clearChatHistory() {
+  CHAT_HISTORY = [];
+  document.getElementById('chat-history-box').innerHTML = '';
+  document.getElementById('chat-history-card').classList.add('hidden');
+}
+
+function formatAnswerHtml(txt) {
+  return (txt || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/\[Doc\s*(\d+)\]/g, '<span class="cite-tag">[Doc $1]</span>');
+}
+
+function renderChatHistory(streamingText = null) {
+  const card = document.getElementById('chat-history-card');
+  const box = document.getElementById('chat-history-box');
+  if (!CHAT_HISTORY.length && streamingText === null) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  let html = CHAT_HISTORY.map(m => `
+    <div class="chat-msg ${m.role}">
+      <div class="chat-role">${m.role === 'user' ? 'You' : 'MARIA'}</div>
+      <div>${m.role === 'assistant' ? formatAnswerHtml(m.content) : formatAnswerHtml(m.content)}</div>
+    </div>
+  `).join('');
+  if (streamingText !== null) {
+    html += `
+      <div class="chat-msg assistant">
+        <div class="chat-role">MARIA (streaming...)</div>
+        <div>${formatAnswerHtml(streamingText) || '<span class="spinner"></span>'}</div>
+      </div>`;
+  }
+  box.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderChunks(chunks, query) {
+  LAST_CHUNKS = chunks || [];
+  LAST_QUERY = query;
+  document.getElementById('chunksBox').innerHTML = LAST_CHUNKS.map((c, idx) => `
+    <div class="chunk-card">
+      <div style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+        <div>
+          <span class="pill ok">[Doc ${idx + 1}] ${prettyLabel(c.article)}</span>
+          ${c.rerank_score !== undefined ? `<span class="pill info">Rerank: ${c.rerank_score.toFixed(4)}</span>` : ''}
+          <span class="pill info">RRF: ${c.rrf_score}</span>
+        </div>
+        <button class="btn-sm" onclick="downloadChunkTxt(${idx})">Download .txt</button>
+      </div>
+      <div>${c.text}</div>
+    </div>
+  `).join('');
+}
 
 function triggerTxtDownload(filename, content) {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -1311,24 +1383,85 @@ async function askRAG() {
   const results = document.getElementById('rag-results');
   const battleBox = document.getElementById('battle-results');
   const isBattle = document.getElementById('battleMode').checked;
+  const ws = document.getElementById('ws-select').value || 'wikipedia_10';
+  const mode = document.getElementById('mode').value;
+  const expand = document.getElementById('expand').checked;
+  const rerank = document.getElementById('rerank').checked;
 
   btn.disabled = true;
   status.classList.remove('hidden');
-  results.classList.add('hidden');
   battleBox.classList.add('hidden');
 
   try {
+    if (!isBattle) {
+      const priorHistory = [...CHAT_HISTORY];
+      CHAT_HISTORY.push({ role: 'user', content: query });
+      let streamAns = '';
+      renderChatHistory('');
+      document.getElementById('answerBox').innerHTML = '<span class="spinner"></span>Retrieving &amp; streaming response...';
+      document.getElementById('timingsBox').innerHTML = '';
+
+      const resp = await fetch('/api/ask-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, workspace: ws, mode, expand, rerank, history: priorHistory })
+      });
+      if (!resp.ok) throw new Error('Streaming request failed: ' + resp.status);
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let topScore = 1.0;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split('\\n\\n');
+        buf = parts.pop() || '';
+        for (const part of parts) {
+          const line = part.split('\\n').find(l => l.startsWith('data: '));
+          if (!line) continue;
+          const ev = JSON.parse(line.slice(6));
+          if (ev.type === 'retrieval') {
+            document.getElementById('expandedBox').innerHTML = ev.expanded_queries.length
+              ? '<b>Expanded Queries:</b> ' + ev.expanded_queries.join(' &bull; ')
+              : '<b>Query Expansion:</b> Disabled';
+            renderChunks(ev.chunks, query);
+            topScore = (ev.chunks && ev.chunks[0] && ev.chunks[0].rerank_score !== undefined) ? ev.chunks[0].rerank_score : 1.0;
+            const cb = document.getElementById('confBadge');
+            cb.textContent = topScore >= 0.25 ? 'HIGH CONFIDENCE' : 'LOW CONFIDENCE';
+            cb.className = 'pill ' + (topScore >= 0.25 ? 'ok' : 'bad');
+            results.classList.remove('hidden');
+          } else if (ev.type === 'token') {
+            streamAns += ev.token;
+            document.getElementById('answerBox').innerHTML = formatAnswerHtml(streamAns);
+            renderChatHistory(streamAns);
+          } else if (ev.type === 'done') {
+            const t = ev.timings_ms;
+            document.getElementById('timingsBox').innerHTML = `
+              <span class="pill info">Exp: ${t.query_expansion} ms</span>
+              <span class="pill info">Hybrid Ret: ${t.hybrid_retrieval} ms</span>
+              <span class="pill info">Rerank: ${t.reranking} ms</span>
+              <span class="pill ok">SLM: ${t.slm_generation} ms</span>
+              <span class="pill ok">Total: ${t.total} ms</span>
+            `;
+            CHAT_HISTORY.push({ role: 'assistant', content: ev.answer || streamAns });
+            renderChatHistory(null);
+            loadTelemetry();
+          } else if (ev.type === 'error') {
+            throw new Error(ev.error);
+          }
+        }
+      }
+      return;
+    }
+
+    results.classList.add('hidden');
     const resp = await fetch('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query,
-        workspace: document.getElementById('ws-select').value || 'wikipedia_10',
-        mode: document.getElementById('mode').value,
-        expand: document.getElementById('expand').checked,
-        rerank: document.getElementById('rerank').checked,
-        battle: isBattle
-      })
+      body: JSON.stringify({ query, workspace: ws, mode, expand, rerank, battle: true })
     });
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
@@ -1336,9 +1469,7 @@ async function askRAG() {
     const expHtml = data.expanded_queries.length
       ? '<b>Expanded Queries:</b> ' + data.expanded_queries.join(' &bull; ')
       : '<b>Query Expansion:</b> Disabled';
-    const safeAns = (data.answer || '')
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/\[Doc\s*(\d+)\]/g, '<span class="cite-tag">[Doc $1]</span>');
+    const safeAns = formatAnswerHtml(data.answer);
     const topScore = (data.chunks && data.chunks[0] && data.chunks[0].rerank_score !== undefined) ? data.chunks[0].rerank_score : 1.0;
     const t = data.timings_ms;
     const timingsHtml = `
@@ -1356,12 +1487,10 @@ async function askRAG() {
     cb.className = 'pill ' + (topScore >= 0.25 ? 'ok' : 'bad');
     document.getElementById('timingsBox').innerHTML = timingsHtml;
 
-    if (isBattle && data.vanilla) {
-      const safeVan = (data.vanilla.answer || '')
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (data.vanilla) {
+      const safeVan = (data.vanilla.answer || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       document.getElementById('vanillaAnswerBox').innerHTML = safeVan;
-      document.getElementById('vanillaTimingBox').innerHTML =
-        `<span class="pill info">Latency: ${data.vanilla.timings_ms} ms</span>`;
+      document.getElementById('vanillaTimingBox').innerHTML = `<span class="pill info">Latency: ${data.vanilla.timings_ms} ms</span>`;
       document.getElementById('battleExpandedBox').innerHTML = expHtml;
       document.getElementById('battleAnswerBox').innerHTML = safeAns;
       const bcb = document.getElementById('battleConfBadge');
@@ -1371,22 +1500,9 @@ async function askRAG() {
       battleBox.classList.remove('hidden');
     }
 
-    LAST_CHUNKS = data.chunks || [];
-    LAST_QUERY = query;
-    document.getElementById('chunksBox').innerHTML = LAST_CHUNKS.map((c, idx) => `
-      <div class="chunk-card">
-        <div style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-          <div>
-            <span class="pill ok">[Doc ${idx + 1}] ${prettyLabel(c.article)}</span>
-            ${c.rerank_score !== undefined ? `<span class="pill info">Rerank: ${c.rerank_score.toFixed(4)}</span>` : ''}
-            <span class="pill info">RRF: ${c.rrf_score}</span>
-          </div>
-          <button class="btn-sm" onclick="downloadChunkTxt(${idx})">Download .txt</button>
-        </div>
-        <div>${c.text}</div>
-      </div>
-    `).join('');
-
+    renderChunks(data.chunks, query);
+    CHAT_HISTORY.push({ role: 'user', content: query }, { role: 'assistant', content: data.answer || '' });
+    renderChatHistory(null);
     results.classList.remove('hidden');
     loadTelemetry();
   } catch (err) {
@@ -1471,6 +1587,46 @@ class RAGHandler(BaseHTTPRequestHandler):
                         f.write(raw_bytes)
                     added = ws.ingest_file(tmp_path)
                 payload = json.dumps({"status": "ingested", "workspace": ws.name, "chunks_added": added}).encode("utf-8")
+            elif self.path == "/api/ask-stream":
+                ws_name = body.get("workspace", "wikipedia_10")
+                ws = plat.get_workspace(ws_name)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                top_sc = 0.0
+                try:
+                    for ev in ws.query_stream(
+                        question=body["query"],
+                        mode=body.get("mode", "full"),
+                        use_query_expansion=bool(body.get("expand", True)),
+                        use_reranker=bool(body.get("rerank", True)),
+                        history=body.get("history", []),
+                    ):
+                        if ev.get("type") == "retrieval":
+                            chunks = ev.get("chunks", [])
+                            top_sc = chunks[0].get("rerank_score", 1.0) if chunks else 0.0
+                        if ev.get("type") == "done":
+                            t_ms = ev.get("timings_ms", {})
+                            TELEMETRY.append({
+                                "time": time.strftime("%H:%M:%S"),
+                                "workspace": ws_name,
+                                "mode": body.get("mode", "full"),
+                                "query": body["query"][:80],
+                                "retrieval_ms": t_ms.get("hybrid_retrieval", 0),
+                                "rerank_ms": t_ms.get("reranking", 0),
+                                "slm_ms": t_ms.get("slm_generation", 0),
+                                "total_ms": t_ms.get("total", 0),
+                                "low_conf": bool(top_sc < 0.25),
+                            })
+                        self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                except Exception as stream_err:
+                    err_ev = {"type": "error", "error": str(stream_err)}
+                    self.wfile.write(f"data: {json.dumps(err_ev)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                return
             elif self.path == "/api/ask":
                 ws_name = body.get("workspace", "wikipedia_10")
                 ws = plat.get_workspace(ws_name)
